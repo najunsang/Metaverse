@@ -1,0 +1,14 @@
+# Unity에서 생성하는 프로젝트 파일과 폴더
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Bb]uild/
+/[Bb]uilds/
+
+# Visual Studio에서 생성하는 로컬 파일
+/.vs/
+/*.csproj
+/*.sln
+/*.slnx
