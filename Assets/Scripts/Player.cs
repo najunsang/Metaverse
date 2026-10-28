@@ -1,16 +1,57 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
+[RequireComponent(typeof(CharacterController))]
 public class Player : MonoBehaviour
 {
-    // Start is called once before the first execution of Update after the MonoBehaviour is created
-    void Start()
+    private const float Gravity = -9.81f;
+    private const float GroundedVerticalSpeed = -2f;
+
+    [SerializeField, Min(0f)] private float walkSpeed = 3.5f;
+    [SerializeField, Min(0f)] private float runSpeed = 6f;
+
+    private CharacterController controller;
+    private InputAction moveAction;
+    private InputAction sprintAction;
+    private float verticalSpeed;
+
+    private void Awake()
     {
-        
+        controller = GetComponent<CharacterController>();
+
+        InputActionAsset actions = InputSystem.actions;
+        moveAction = actions?.FindAction("Player/Move");
+        sprintAction = actions?.FindAction("Player/Sprint");
+
+        if (moveAction == null || sprintAction == null)
+        {
+            Debug.LogError(
+                "프로젝트 입력 액션에서 Player/Move와 Player/Sprint를 확인하세요.",
+                this);
+            enabled = false;
+        }
     }
 
-    // Update is called once per frame
-    void Update()
+    private void Update()
     {
-        
+        Vector2 moveInput = moveAction.ReadValue<Vector2>();
+        Vector3 moveDirection = Vector3.ClampMagnitude(
+            new Vector3(moveInput.x, 0f, moveInput.y),
+            1f);
+
+        if (moveDirection.sqrMagnitude > 0.0001f)
+        {
+            transform.rotation = Quaternion.LookRotation(moveDirection);
+        }
+
+        float deltaTime = Time.deltaTime;
+        float speed = sprintAction.IsPressed() ? runSpeed : walkSpeed;
+
+        verticalSpeed = controller.isGrounded
+            ? GroundedVerticalSpeed
+            : verticalSpeed + Gravity * deltaTime;
+
+        Vector3 velocity = moveDirection * speed + Vector3.up * verticalSpeed;
+        controller.Move(velocity * deltaTime);
     }
 }
