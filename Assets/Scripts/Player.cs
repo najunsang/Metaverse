@@ -9,6 +9,8 @@ public class Player : MonoBehaviour
 
     [SerializeField, Min(0f)] private float walkSpeed = 3.5f;
     [SerializeField, Min(0f)] private float runSpeed = 6f;
+    [SerializeField] private ThirdPersonCamera movementCamera;
+
 
     private CharacterController controller;
     private InputAction moveAction;
@@ -38,6 +40,11 @@ public class Player : MonoBehaviour
         Vector3 moveDirection = Vector3.ClampMagnitude(
             new Vector3(moveInput.x, 0f, moveInput.y),
             1f);
+            
+        if (movementCamera != null && movementCamera.isActiveAndEnabled)
+        {
+            moveDirection = movementCamera.YawRotation * moveDirection;
+        }
 
         if (moveDirection.sqrMagnitude > 0.0001f)
         {

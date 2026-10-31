@@ -12,3 +12,15 @@
 /*.csproj
 /*.sln
 /*.slnx
+
+# 개인 편집기 설정
+/.vscode/
+
+# Unity 프로파일링 캡처와 녹화
+/[Mm]emory[Cc]aptures/
+/[Rr]ecordings/
+
+# 로컬 환경 변수와 비밀값
+/.env
+/.env.*
+!/.env.example

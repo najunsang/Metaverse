@@ -133,18 +133,18 @@ render_pipeline: 미확인
 input_system: 미확인
 packages: 미확인
 connection: 미확정
-current_task: W01-A
-last_applied: 없음
-last_commit: 없음
+current_task: W01-C
+last_applied: W01-B
+last_commit: 13a7166
 applied_tasks: []
 proposed_task: 없음
 verification: 미실행
 optional_tasks: 미결정
 confirmed_decisions: []
-contracts: []
-scene_prefab_bindings: []
+contracts:   "W01-B | Assets/Scripts/Player.cs | 로컬 Player가 Player/Move와 Player/Sprint를 읽어 CharacterController로 걷기·달리기 처리"
+scene_prefab_bindings: "W01-B | SampleScene의 Player에 Player 스크립트와 Character Controller 연결 | 자식 Visual의 Capsule Collider 비활성화"
 open_issues: []
-next_task: W01-A
+next_task: W01-C
 ```
 
 계약 기록 예시(실제 확인 후에만 기록): `경로 | 클래스/공개 메서드 시그니처 | 호출자/이벤트 | 권한 | Inspector 연결`. 적용된 작업 ID는 한 줄 목록으로 유지하고, 교체된 계약은 이전 기록을 덮어쓴다. 구체 코드가 필요할 때만 실제 소스를 읽는다. Git 커밋과 검증 상태는 서로 독립이다. 상태와 실제 소스가 충돌하면 실제 소스를 기준으로 사용자에게 알린다.
