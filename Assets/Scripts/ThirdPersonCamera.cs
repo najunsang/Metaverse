@@ -17,6 +17,10 @@ public class ThirdPersonCamera : MonoBehaviour
     private float pitch;
 
     public Quaternion YawRotation => Quaternion.Euler(0f, yaw, 0f);
+    public void SetTarget(Transform newTarget)
+    {
+        target = newTarget;
+    }
 
     private void OnEnable()
     {

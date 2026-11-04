@@ -141,28 +141,25 @@ project_root: 실제 프로젝트 경로 미확인
 unity_version: 6000.3.12f1
 render_pipeline: URP 패키지 17.3.0 확인 / 활성 설정 미확인
 input_system: Input System 1.19.0
-packages: "기존 NGO 2.14.0, UTP 2.7.1; PUN 2 설치 및 버전 미확인"
-connection: "Photon PUN 2 + Photon Cloud 확정; 기존 LAN 코드 전환 대기"
-current_task: W02-A-PUN
-last_applied: "W01-C (사용자 W1 완료 보고); 기존 README 기록 W01-B"
-last_commit: "9605cc3 (첨부 README 기록, 이후 커밋 미확인)"
-applied_tasks: [W01-A, W01-B, W01-C]
-proposed_task: W02-A-PUN
-verification: 미실행
+packages: "Photon PUN 2 2.56, NGO 및 Unity Transport 제거"
+connection: "Photon Cloud, App Version w02a-pun-1, Fixed Region kr"
+current_task: W02-B
+last_applied: W02-A
+last_commit: "9605cc3 (W01-C)"
+applied_tasks: [W01-A, W01-B, W01-C, W02-A-PUN, W02-A]
+proposed_task: 없음
+verification: "최종 상태의 컴파일 및 서로 다른 네트워크 PC 2대 연결 미확인"
 optional_tasks: 미결정
 confirmed_decisions: ["PUN 2", "인터넷 접속 필수", "W1 유지"]
 contracts:
   - "Player.cs | Player : MonoBehaviour | CharacterController, Player/Move, Player/Sprint, movementCamera, 걷기/달리기/중력"
   - "ThirdPersonCamera.cs | ThirdPersonCamera : MonoBehaviour | target, Player/Look, YawRotation, Esc/커서, LateUpdate 추적"
-  - "Network.cs | Network : MonoBehaviour | 기존 NGO/UTP/UIDocument, localPlayer/localCamera, F2 패널, LAN 연결 및 퇴장; 전환 대상"
-scene_prefab_bindings:
-  - "기존 README: SampleScene Player에 Player 및 CharacterController, 자식 Visual Capsule Collider 비활성화"
-  - "Network.cs 요구 컴포넌트 및 serialized 참조는 확인했으나 실제 씬/프리팹 연결은 미확인"
+  - "Network.cs | Network : MonoBehaviourPunCallbacks | Photon Cloud 접속, 방 생성·참가·퇴장, UI Toolkit/F2 패널"
+  - "SampleScene의 PhotonSession | Network, UI Document → LanPanelSettings | Local Player → Player, Local Camera → Main Camera"
 open_issues:
-  - "기존 README는 W01-C 진행 중이나 사용자 W1 완료 보고와 카메라 코드 존재 확인; 실제 검증/최신 커밋 미확인"
-  - "W02-A LAN 코드 존재, 실제 적용/연결 성공/커밋 미확인; W02-B/C 완료 근거 없음"
-  - "Photon SDK 설치/버전/AppId/리전, 씬/프리팹 설정 미확인"
-next_task: W02-A-PUN
+  - "W02-A-PUN 커밋 해시 미확인"
+  - "NGO 제거 후 컴파일 및 서로 다른 네트워크의 실제 PC 2대 Photon 연결 결과 미확인"
+next_task: W02-B
 ```
 
 계약 기록 예시(실제 확인 후에만 기록): `경로 | 클래스/공개 메서드 시그니처 | 호출자/이벤트 | 권한 | Inspector 연결`. 적용된 작업 ID는 한 줄 목록으로 유지하고, 교체된 계약은 이전 기록을 덮어쓴다. 구체 코드가 필요할 때만 실제 소스를 읽는다. Git 커밋과 검증 상태는 서로 독립이다. 상태와 실제 소스가 충돌하면 실제 소스를 기준으로 사용자에게 알린다.

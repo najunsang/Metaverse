@@ -17,6 +17,13 @@ public class Player : MonoBehaviour
     private InputAction sprintAction;
     private float verticalSpeed;
 
+    public bool IsSprinting { get; private set; }
+
+    public void SetMovementCamera(ThirdPersonCamera camera)
+    {
+        movementCamera = camera;
+    }
+
     private void Awake()
     {
         controller = GetComponent<CharacterController>();
@@ -40,7 +47,7 @@ public class Player : MonoBehaviour
         Vector3 moveDirection = Vector3.ClampMagnitude(
             new Vector3(moveInput.x, 0f, moveInput.y),
             1f);
-            
+
         if (movementCamera != null && movementCamera.isActiveAndEnabled)
         {
             moveDirection = movementCamera.YawRotation * moveDirection;
@@ -52,7 +59,8 @@ public class Player : MonoBehaviour
         }
 
         float deltaTime = Time.deltaTime;
-        float speed = sprintAction.IsPressed() ? runSpeed : walkSpeed;
+        IsSprinting = sprintAction.IsPressed();
+        float speed = IsSprinting ? runSpeed : walkSpeed;
 
         verticalSpeed = controller.isGrounded
             ? GroundedVerticalSpeed

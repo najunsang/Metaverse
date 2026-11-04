@@ -12,6 +12,13 @@ public class Network : MonoBehaviourPunCallbacks
 
     [SerializeField] private global::Player localPlayer;
     [SerializeField] private ThirdPersonCamera localCamera;
+    [SerializeField] private Transform spawnPointA;
+    [SerializeField] private Transform spawnPointB;
+
+    private const string RoomPlayerPrefabName = "NetworkPlayer";
+    private global::Player roomPlayer;
+
+    private global::Player ControlledPlayer => roomPlayer != null ? roomPlayer : localPlayer;
 
     private VisualElement panel;
     private TextField roomName;
@@ -86,6 +93,7 @@ public class Network : MonoBehaviourPunCallbacks
 
         roomRequestPending = false;
         disconnectRequested = false;
+        RestoreScenePlayer();
         SetPanelOpen(false);
         panel.RemoveFromHierarchy();
         panel = null;
@@ -157,15 +165,16 @@ public class Network : MonoBehaviourPunCallbacks
 
         panelOpen = open;
         panel.style.display = open ? DisplayStyle.Flex : DisplayStyle.None;
+        global::Player player = ControlledPlayer;
 
         if (open)
         {
-            resumePlayer = localPlayer != null && localPlayer.enabled;
+            resumePlayer = player != null && player.enabled;
             resumeCamera = localCamera != null && localCamera.enabled;
 
             if (resumePlayer)
             {
-                localPlayer.enabled = false;
+                player.enabled = false;
             }
 
             if (resumeCamera)
@@ -178,14 +187,109 @@ public class Network : MonoBehaviourPunCallbacks
             return;
         }
 
-        if (resumePlayer && localPlayer != null)
+        if (resumePlayer && player != null)
         {
-            localPlayer.enabled = true;
+            player.enabled = true;
         }
 
         if (resumeCamera && localCamera != null)
         {
             localCamera.enabled = true;
+        }
+    }
+
+    private bool TrySpawnRoomPlayer()
+    {
+        if (roomPlayer != null)
+        {
+            return true;
+        }
+
+        if (spawnPointA == null || spawnPointB == null)
+        {
+            status.text = "Assign Spawn Point A and Spawn Point B in the scene.";
+            return false;
+        }
+
+        GameObject prefab = Resources.Load<GameObject>(RoomPlayerPrefabName);
+        if (prefab == null ||
+            !prefab.TryGetComponent<PhotonView>(out _) ||
+            !prefab.TryGetComponent<PunPlayerAvatar>(out _))
+        {
+            status.text = "Set up the NetworkPlayer prefab in a Resources folder.";
+            return false;
+        }
+
+        Transform spawnPoint = ChooseSpawnPoint();
+        GameObject instance = PhotonNetwork.Instantiate(
+            RoomPlayerPrefabName,
+            spawnPoint.position,
+            spawnPoint.rotation);
+
+        if (instance == null ||
+            !instance.TryGetComponent<PunPlayerAvatar>(out var avatar) ||
+            !avatar.IsLocallyOwned ||
+            !instance.TryGetComponent<global::Player>(out var movement))
+        {
+            if (instance != null &&
+                instance.TryGetComponent<PhotonView>(out var view) &&
+                view.IsMine)
+            {
+                PhotonNetwork.Destroy(instance);
+            }
+
+            status.text = "Could not spawn the local network player.";
+            return false;
+        }
+
+        roomPlayer = movement;
+        localPlayer.gameObject.SetActive(false);
+        BindLocalPlayer(roomPlayer);
+        return true;
+    }
+
+    private Transform ChooseSpawnPoint()
+    {
+        PunPlayerAvatar existingAvatar = FindAnyObjectByType<PunPlayerAvatar>();
+        if (existingAvatar != null)
+        {
+            Vector3 position = existingAvatar.transform.position;
+            float distanceA = (position - spawnPointA.position).sqrMagnitude;
+            float distanceB = (position - spawnPointB.position).sqrMagnitude;
+            return distanceA >= distanceB ? spawnPointA : spawnPointB;
+        }
+
+        return PhotonNetwork.LocalPlayer.ActorNumber % 2 == 1 ? spawnPointA : spawnPointB;
+    }
+
+    private void RestoreScenePlayer()
+    {
+        if (roomPlayer != null)
+        {
+            roomPlayer.gameObject.SetActive(false);
+        }
+
+        roomPlayer = null;
+        if (localPlayer == null || localCamera == null || localPlayer.gameObject.activeSelf)
+        {
+            return;
+        }
+
+        localPlayer.gameObject.SetActive(true);
+        BindLocalPlayer(localPlayer);
+    }
+
+    private void BindLocalPlayer(global::Player player)
+    {
+        player.SetMovementCamera(localCamera);
+        localCamera.SetTarget(player.transform);
+        player.enabled = !panelOpen;
+        localCamera.enabled = !panelOpen;
+
+        if (panelOpen)
+        {
+            resumePlayer = true;
+            resumeCamera = true;
         }
     }
 
@@ -281,7 +385,11 @@ public class Network : MonoBehaviourPunCallbacks
     {
         roomRequestPending = false;
         connectionStatus.text = $"In a Photon room ({PhotonNetwork.CloudRegion}).";
-        UpdateRoomStatus();
+
+        if (TrySpawnRoomPlayer())
+        {
+            UpdateRoomStatus();
+        }
     }
 
     public override void OnCreateRoomFailed(short returnCode, string message)
@@ -298,6 +406,7 @@ public class Network : MonoBehaviourPunCallbacks
 
     public override void OnLeftRoom()
     {
+        RestoreScenePlayer();
         roomRequestPending = false;
         connectionStatus.text = "Returning to Photon matchmaking.";
         status.text = "Left the room.";
@@ -305,6 +414,7 @@ public class Network : MonoBehaviourPunCallbacks
 
     public override void OnDisconnected(DisconnectCause cause)
     {
+        RestoreScenePlayer();
         roomRequestPending = false;
         connectionStatus.text = "Photon Cloud disconnected.";
         status.text = disconnectRequested
@@ -326,7 +436,7 @@ public class Network : MonoBehaviourPunCallbacks
     private void UpdateRoomStatus()
     {
         Room room = PhotonNetwork.CurrentRoom;
-        if (!roomRequestPending && room != null)
+        if (!roomRequestPending && room != null && roomPlayer != null)
         {
             status.text = $"Room '{room.Name}' ({room.PlayerCount}/{room.MaxPlayers}).";
         }
