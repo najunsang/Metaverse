@@ -143,10 +143,10 @@ render_pipeline: URP 패키지 17.3.0 확인 / 활성 설정 미확인
 input_system: Input System 1.19.0
 packages: "Photon PUN 2 2.56, NGO 및 Unity Transport 제거"
 connection: "Photon Cloud, App Version w02a-pun-1, Fixed Region kr"
-current_task: W02-B
-last_applied: W02-A
-last_commit: "9605cc3 (W01-C)"
-applied_tasks: [W01-A, W01-B, W01-C, W02-A-PUN, W02-A]
+current_task: W02-C
+last_applied: W02-B
+last_commit: "493a572 (W02-B)"
+applied_tasks: [W01-A, W01-B, W01-C, W02-A-PUN, W02-A, W02-B]
 proposed_task: 없음
 verification: "최종 상태의 컴파일 및 서로 다른 네트워크 PC 2대 연결 미확인"
 optional_tasks: 미결정

@@ -5,7 +5,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 
 [DisallowMultipleComponent]
-[RequireComponent(typeof(UIDocument))]
+[RequireComponent(typeof(UIDocument), typeof(Game))]
 public class Network : MonoBehaviourPunCallbacks
 {
     private const byte RoomCapacity = 2;
@@ -19,6 +19,14 @@ public class Network : MonoBehaviourPunCallbacks
     private global::Player roomPlayer;
 
     private global::Player ControlledPlayer => roomPlayer != null ? roomPlayer : localPlayer;
+
+    private Game game;
+    private Label lobbyStatus;
+    private Button startRoundButton;
+    private Button hidePanelButton;
+
+    private bool wasLocalRoundPlaying;
+    private bool rejectedStartedRoom;
 
     private VisualElement panel;
     private TextField roomName;
@@ -60,14 +68,17 @@ public class Network : MonoBehaviourPunCallbacks
     {
         base.OnEnable();
         UIDocument document = GetComponent<UIDocument>();
+        game = GetComponent<Game>();
 
-        if (localPlayer == null ||
+        if (game == null ||
+            !game.enabled ||
+            localPlayer == null ||
             localCamera == null ||
             document.panelSettings == null ||
             document.rootVisualElement == null)
         {
             Debug.LogError(
-                "Network의 Local Player, Local Camera, Panel Settings를 확인하세요.",
+                "PhotonSession의 Game, Local Player, Local Camera 및 Panel Settings를 확인하세요.",
                 this);
             enabled = false;
             return;
@@ -106,6 +117,8 @@ public class Network : MonoBehaviourPunCallbacks
             SetPanelOpen(!panelOpen);
         }
 
+        RefreshRoundFlow();
+
         if (panelOpen)
         {
             connectButton.SetEnabled(CanConnect);
@@ -115,6 +128,74 @@ public class Network : MonoBehaviourPunCallbacks
             leaveButton.SetEnabled(CanLeaveRoom);
             disconnectButton.SetEnabled(CanDisconnect);
         }
+    }
+
+    private void RefreshRoundFlow()
+    {
+        bool inRoom = PhotonNetwork.InRoom;
+        bool started = game.HasStarted;
+        bool localPlaying = game.IsLocalRoundPlaying;
+
+        if (started && !localPlaying)
+        {
+            RejectStartedRoom();
+        }
+        else if (localPlaying && !wasLocalRoundPlaying)
+        {
+            SetPanelOpen(false);
+        }
+
+        wasLocalRoundPlaying = localPlaying;
+        if (!panelOpen)
+        {
+            return;
+        }
+
+        bool showStart = inRoom && !started && PhotonNetwork.IsMasterClient;
+        startRoundButton.style.display = showStart ? DisplayStyle.Flex : DisplayStyle.None;
+        startRoundButton.SetEnabled(showStart && game.CanStartRound);
+        hidePanelButton.SetEnabled(!inRoom || localPlaying);
+        lobbyStatus.style.display = inRoom ? DisplayStyle.Flex : DisplayStyle.None;
+
+        if (!inRoom)
+        {
+            return;
+        }
+
+        if (started)
+        {
+            lobbyStatus.text = localPlaying ? "Round in progress." : "Round already started.";
+        }
+        else if (game.StartPending)
+        {
+            lobbyStatus.text = "Waiting for Photon to confirm the round start.";
+        }
+        else if (!string.IsNullOrEmpty(game.StartError))
+        {
+            lobbyStatus.text = game.StartError;
+        }
+        else
+        {
+            string instruction = PhotonNetwork.IsMasterClient
+                ? "Start when everyone is ready."
+                : "Waiting for the Master Client to start.";
+            lobbyStatus.text = $"Ready {game.ReadyPlayerCount}/{Game.MinimumPlayers}. {instruction}";
+        }
+    }
+
+    private void RejectStartedRoom()
+    {
+        if (rejectedStartedRoom)
+        {
+            return;
+        }
+
+        rejectedStartedRoom = true;
+        SetPanelOpen(true);
+        roomRequestPending = PhotonNetwork.LeaveRoom(false);
+        status.text = roomRequestPending
+            ? "Round already started. Returning to matchmaking."
+            : "Round already started. Select Leave Room.";
     }
 
     private void CreatePanel(VisualElement root)
@@ -152,12 +233,24 @@ public class Network : MonoBehaviourPunCallbacks
         panel.Add(leaveButton);
         panel.Add(disconnectButton);
         panel.Add(status);
-        panel.Add(new Button(() => SetPanelOpen(false)) { text = "Hide panel (F2)" });
+
+        lobbyStatus = new Label();
+        lobbyStatus.style.whiteSpace = WhiteSpace.Normal;
+        startRoundButton = new Button(game.RequestStartRound) { text = "Start Round" };
+        hidePanelButton = new Button(() => SetPanelOpen(false)) { text = "Hide panel (F2)" };
+
+        panel.Add(lobbyStatus);
+        panel.Add(startRoundButton);
+        panel.Add(hidePanelButton);
         root.Add(panel);
     }
 
     private void SetPanelOpen(bool open)
     {
+        if (!open && isActiveAndEnabled && PhotonNetwork.InRoom && !game.IsLocalRoundPlaying)
+        {
+            return;
+        }
         if (panelOpen == open)
         {
             return;
@@ -341,7 +434,8 @@ public class Network : MonoBehaviourPunCallbacks
             {
                 MaxPlayers = RoomCapacity,
                 IsOpen = true,
-                IsVisible = false
+                IsVisible = false,
+                CustomRoomProperties = Game.CreateLobbyProperties()
             })
             : PhotonNetwork.JoinRoom(name);
 
@@ -384,11 +478,25 @@ public class Network : MonoBehaviourPunCallbacks
     public override void OnJoinedRoom()
     {
         roomRequestPending = false;
+        rejectedStartedRoom = false;
+        wasLocalRoundPlaying = false;
         connectionStatus.text = $"In a Photon room ({PhotonNetwork.CloudRegion}).";
+        SetPanelOpen(true);
+
+        if (game.HasStarted && !game.IsLocalRoundPlaying)
+        {
+            RejectStartedRoom();
+            return;
+        }
 
         if (TrySpawnRoomPlayer())
         {
             UpdateRoomStatus();
+
+            if (!game.MarkLocalAvatarReady())
+            {
+                status.text = "Could not mark the avatar ready. Leave and join again.";
+            }
         }
     }
 
@@ -409,7 +517,10 @@ public class Network : MonoBehaviourPunCallbacks
         RestoreScenePlayer();
         roomRequestPending = false;
         connectionStatus.text = "Returning to Photon matchmaking.";
-        status.text = "Left the room.";
+            status.text = rejectedStartedRoom
+            ? "Round already started. Returned to matchmaking."
+            : "Left the room.";
+        rejectedStartedRoom = false;
     }
 
     public override void OnDisconnected(DisconnectCause cause)

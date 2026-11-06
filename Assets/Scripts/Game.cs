@@ -1,16 +1,236 @@
+using System;
+using System.Collections.Generic;
+using ExitGames.Client.Photon;
+using Photon.Pun;
+using Photon.Realtime;
 using UnityEngine;
 
-public class Game : MonoBehaviour
+[DisallowMultipleComponent]
+public class Game : MonoBehaviourPunCallbacks
 {
-    // Start is called once before the first execution of Update after the MonoBehaviour is created
-    void Start()
+    public const int MinimumPlayers = 2;
+
+    private const int LobbyPhase = 0;
+    private const int PlayingPhase = 1;
+
+    private const string PhaseKey = "ti_phase";
+    private const string RoomTokenKey = "ti_room_token";
+    private const string RoundActorsKey = "ti_round_actors";
+    private const string ReadyRoomKey = "ti_ready_room";
+    private const string ReadyActorKey = "ti_ready_actor";
+
+    public bool StartPending { get; private set; }
+    public string StartError { get; private set; } = string.Empty;
+
+    public bool HasStarted =>
+        PhotonNetwork.InRoom && HasPhase(PhotonNetwork.CurrentRoom, PlayingPhase);
+
+    public int ReadyPlayerCount => CountReadyPlayers(PhotonNetwork.CurrentRoom);
+
+    public bool CanStartRound => CanRequestStart && ReadyPlayerCount >= MinimumPlayers;
+
+    public bool IsLocalRoundPlaying
     {
-        
+        get
+        {
+            Room room = PhotonNetwork.CurrentRoom;
+            Photon.Realtime.Player player = PhotonNetwork.LocalPlayer;
+
+            return PhotonNetwork.InRoom &&
+                   player != null &&
+                   HasPhase(room, PlayingPhase) &&
+                   room.CustomProperties.TryGetValue(RoundActorsKey, out object value) &&
+                   value is int[] actors &&
+                   Array.IndexOf(actors, player.ActorNumber) >= 0;
+        }
     }
 
-    // Update is called once per frame
-    void Update()
+    private bool CanRequestStart =>
+        !StartPending &&
+        PhotonNetwork.InRoom &&
+        !PhotonNetwork.OfflineMode &&
+        PhotonNetwork.IsConnectedAndReady &&
+        PhotonNetwork.IsMasterClient &&
+        HasPhase(PhotonNetwork.CurrentRoom, LobbyPhase);
+
+    public static Hashtable CreateLobbyProperties()
     {
-        
+        return new Hashtable
+        {
+            [PhaseKey] = LobbyPhase,
+            [RoomTokenKey] = Guid.NewGuid().ToString("N")
+        };
+    }
+
+    public override void OnEnable()
+    {
+        base.OnEnable();
+        PhotonNetwork.NetworkingClient.OpResponseReceived += OnOperationResponse;
+    }
+
+    public override void OnDisable()
+    {
+        PhotonNetwork.NetworkingClient.OpResponseReceived -= OnOperationResponse;
+        base.OnDisable();
+        ResetStartRequest();
+    }
+
+    public bool MarkLocalAvatarReady()
+    {
+        Room room = PhotonNetwork.CurrentRoom;
+        Photon.Realtime.Player player = PhotonNetwork.LocalPlayer;
+
+        if (!PhotonNetwork.InRoom ||
+            player == null ||
+            !HasPhase(room, LobbyPhase) ||
+            !TryGetRoomToken(room, out string token))
+        {
+            return false;
+        }
+
+        return player.SetCustomProperties(new Hashtable
+        {
+            [ReadyRoomKey] = token,
+            [ReadyActorKey] = player.ActorNumber
+        });
+    }
+
+    public void RequestStartRound()
+    {
+        if (!CanRequestStart)
+        {
+            return;
+        }
+
+        Room room = PhotonNetwork.CurrentRoom;
+        var readyActors = new List<int>(MinimumPlayers);
+
+        if (CountReadyPlayers(room, readyActors) < MinimumPlayers)
+        {
+            return;
+        }
+
+        var changes = new Hashtable
+        {
+            [PhaseKey] = PlayingPhase,
+            [RoundActorsKey] = readyActors.ToArray()
+        };
+
+        var expected = new Hashtable
+        {
+            [PhaseKey] = LobbyPhase
+        };
+
+        StartError = string.Empty;
+        StartPending = room.SetCustomProperties(changes, expected);
+
+        if (!StartPending)
+        {
+            StartError = "Could not send the start request. Try again.";
+        }
+    }
+
+    public override void OnJoinedRoom()
+    {
+        ResetStartRequest();
+        CloseStartedRoom();
+    }
+
+    public override void OnRoomPropertiesUpdate(Hashtable changedProperties)
+    {
+        if (HasStarted)
+        {
+            ResetStartRequest();
+            CloseStartedRoom();
+        }
+    }
+
+    public override void OnMasterClientSwitched(Photon.Realtime.Player newMasterClient)
+    {
+        ResetStartRequest();
+        CloseStartedRoom();
+    }
+
+    public override void OnLeftRoom()
+    {
+        ResetStartRequest();
+    }
+
+    public override void OnDisconnected(DisconnectCause cause)
+    {
+        ResetStartRequest();
+    }
+
+    private void OnOperationResponse(OperationResponse response)
+    {
+        if (StartPending &&
+            response.OperationCode == Photon.Realtime.OperationCode.SetProperties &&
+            response.ReturnCode != 0)
+        {
+            StartPending = false;
+            StartError = $"Start request rejected ({response.ReturnCode}). Try again.";
+        }
+    }
+
+    private void ResetStartRequest()
+    {
+        StartPending = false;
+        StartError = string.Empty;
+    }
+
+    private void CloseStartedRoom()
+    {
+        Room room = PhotonNetwork.CurrentRoom;
+        if (PhotonNetwork.IsMasterClient && HasStarted && room.IsOpen)
+        {
+            room.IsOpen = false;
+        }
+    }
+
+    private static int CountReadyPlayers(Room room, List<int> readyActors = null)
+    {
+        if (!TryGetRoomToken(room, out string token))
+        {
+            return 0;
+        }
+
+        int count = 0;
+        foreach (Photon.Realtime.Player player in room.Players.Values)
+        {
+            if (player.IsInactive ||
+                !player.CustomProperties.TryGetValue(ReadyRoomKey, out object roomValue) ||
+                !Equals(roomValue, token) ||
+                !player.CustomProperties.TryGetValue(ReadyActorKey, out object actorValue) ||
+                !(actorValue is int actorNumber) ||
+                actorNumber != player.ActorNumber)
+            {
+                continue;
+            }
+
+            count++;
+            readyActors?.Add(actorNumber);
+        }
+
+        return count;
+    }
+
+    private static bool TryGetRoomToken(Room room, out string token)
+    {
+        token = null;
+
+        if (room != null && room.CustomProperties.TryGetValue(RoomTokenKey, out object value))
+        {
+            token = value as string;
+        }
+
+        return !string.IsNullOrEmpty(token);
+    }
+
+    private static bool HasPhase(Room room, int expectedPhase)
+    {
+        return room != null &&
+               room.CustomProperties.TryGetValue(PhaseKey, out object value) &&
+               value is int currentPhase &&
+               currentPhase == expectedPhase;
     }
 }
