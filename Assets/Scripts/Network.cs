@@ -20,6 +20,26 @@ public class Network : MonoBehaviourPunCallbacks
 
     private global::Player ControlledPlayer => roomPlayer != null ? roomPlayer : localPlayer;
 
+    public bool TryGetLocalInteractionPlayer(out global::Player player)
+    {
+        player = roomPlayer;
+
+        if (!isActiveAndEnabled ||
+            panelOpen ||
+            game == null ||
+            !game.IsLocalRoundPlaying ||
+            player == null ||
+            !player.isActiveAndEnabled ||
+            !player.TryGetComponent<PunPlayerAvatar>(out var avatar) ||
+            !avatar.IsLocallyOwned)
+        {
+            player = null;
+            return false;
+        }
+
+        return true;
+    }
+
     private Game game;
     private Label lobbyStatus;
     private Button startRoundButton;
