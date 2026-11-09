@@ -29,21 +29,44 @@ public class Game : MonoBehaviourPunCallbacks
 
     public bool CanStartRound => CanRequestStart && ReadyPlayerCount >= MinimumPlayers;
 
+    private const string RoundTokenKey = "ti_round_token";
+
     public bool IsLocalRoundPlaying
     {
         get
         {
-            Room room = PhotonNetwork.CurrentRoom;
             Photon.Realtime.Player player = PhotonNetwork.LocalPlayer;
-
             return PhotonNetwork.InRoom &&
                    player != null &&
-                   HasPhase(room, PlayingPhase) &&
-                   room.CustomProperties.TryGetValue(RoundActorsKey, out object value) &&
-                   value is int[] actors &&
-                   Array.IndexOf(actors, player.ActorNumber) >= 0;
+                   TryGetPlayingRound(PhotonNetwork.CurrentRoom, player.ActorNumber, out _);
         }
     }
+
+    internal static bool TryGetPlayingRound(Room room, int actorNumber, out string token)
+    {
+        token = null;
+        if (!HasPhase(room, PlayingPhase) ||
+            !room.CustomProperties.TryGetValue(RoundActorsKey, out object roster) ||
+            roster is not int[] actors || Array.IndexOf(actors, actorNumber) < 0 ||
+            !room.CustomProperties.TryGetValue(RoundTokenKey, out object value) ||
+            value is not string roundToken || string.IsNullOrEmpty(roundToken))
+        {
+            return false;
+        }
+
+        token = roundToken;
+        return true;
+    }
+
+    internal static Hashtable CreatePlayingRoundExpectation(string token)
+    {
+        return new Hashtable
+        {
+            [PhaseKey] = PlayingPhase,
+            [RoundTokenKey] = token
+        };
+    }
+
 
     private bool CanRequestStart =>
         !StartPending &&
@@ -113,8 +136,16 @@ public class Game : MonoBehaviourPunCallbacks
         var changes = new Hashtable
         {
             [PhaseKey] = PlayingPhase,
-            [RoundActorsKey] = readyActors.ToArray()
+            [RoundActorsKey] = readyActors.ToArray(),
+            [RoundTokenKey] = Guid.NewGuid().ToString("N")
         };
+
+        if (!TryGetComponent<TreasureCollection>(out var treasureCollection) ||
+            !treasureCollection.TrySeedRound(changes))
+        {
+            StartError = "Check Treasure Collection, unique treasure IDs, and enabled non-trigger Box Colliders.";
+            return;
+        }
 
         var expected = new Hashtable
         {

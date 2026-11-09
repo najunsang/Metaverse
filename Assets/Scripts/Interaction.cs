@@ -119,6 +119,23 @@ public class Interaction : MonoBehaviour
         return target;
     }
 
+    internal bool CanReachChest(Transform playerRoot, BoxCollider hitbox)
+    {
+        Vector3 origin = playerRoot.position + Vector3.up * InteractionHeight;
+        Vector3 toChest = hitbox.ClosestPoint(origin) - origin;
+        float distance = toChest.magnitude;
+
+        if (distance > interactionDistance)
+        {
+            return false;
+        }
+
+        return distance <= 0.001f ||
+               !TryGetClosestHit(new Ray(origin, toChest), distance, playerRoot, out RaycastHit hit) ||
+               hit.collider == hitbox;
+    }
+
+
     private bool TryGetClosestHit(
         Ray ray,
         float maxDistance,
