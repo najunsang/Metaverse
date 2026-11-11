@@ -42,12 +42,23 @@ public class Game : MonoBehaviourPunCallbacks
         }
     }
 
+    internal static int[] GetRoundActors(Room room)
+    {
+        if (room != null &&
+            room.CustomProperties.TryGetValue(RoundActorsKey, out object roster) &&
+            roster is int[] actors)
+        {
+            return actors;
+        }
+
+        return Array.Empty<int>();
+    }
+
     internal static bool TryGetPlayingRound(Room room, int actorNumber, out string token)
     {
         token = null;
         if (!HasPhase(room, PlayingPhase) ||
-            !room.CustomProperties.TryGetValue(RoundActorsKey, out object roster) ||
-            roster is not int[] actors || Array.IndexOf(actors, actorNumber) < 0 ||
+            Array.IndexOf(GetRoundActors(room), actorNumber) < 0 ||
             !room.CustomProperties.TryGetValue(RoundTokenKey, out object value) ||
             value is not string roundToken || string.IsNullOrEmpty(roundToken))
         {

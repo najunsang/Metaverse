@@ -261,6 +261,8 @@ GameObject:
   - component: {fileID: 272048658}
   - component: {fileID: 272048659}
   - component: {fileID: 272048660}
+  - component: {fileID: 272048662}
+  - component: {fileID: 272048661}
   m_Layer: 0
   m_Name: PhotonSession
   m_TagString: Untagged
@@ -363,6 +365,30 @@ MonoBehaviour:
   chests:
   - {fileID: 185210081}
   - {fileID: 1493193899}
+--- !u!114 &272048661
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 272048654}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c34258ba8544c714199a159d7162e75d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::UI
+--- !u!114 &272048662
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 272048654}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c449f55febf25c64b8bfe006d6993237, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::RoundScores
 --- !u!1 &330585543
 GameObject:
   m_ObjectHideFlags: 0
