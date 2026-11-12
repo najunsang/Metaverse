@@ -14,6 +14,10 @@ public sealed class RoundScores : MonoBehaviourPunCallbacks
     public IReadOnlyList<(int ActorNumber, int Points, int Rank)> Standings { get; private set; }
         = Array.Empty<(int ActorNumber, int Points, int Rank)>();
 
+    public IReadOnlyList<(int ActorNumber, int Points, int Rank)> FinalStandings =>
+        Game.GetRoundOutcome(PhotonNetwork.CurrentRoom) != Game.RoundOutcome.None
+            ? Standings
+            : Array.Empty<(int ActorNumber, int Points, int Rank)>();
     public event Action StandingsChanged;
 
     public override void OnEnable()

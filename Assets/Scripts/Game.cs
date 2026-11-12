@@ -12,6 +12,23 @@ public class Game : MonoBehaviourPunCallbacks
 
     private const int LobbyPhase = 0;
     private const int PlayingPhase = 1;
+    
+    private const int FinishedPhase = 2;
+    private const double PhotonClockPeriod = 4294967.296d;
+    private const string RoundDeadlineKey = "ti_round_deadline";
+    private const string RoundOutcomeKey = "ti_round_outcome";
+
+    public enum RoundOutcome
+    {
+        None = 0,
+        TimeExpired = 1,
+        TreasureSuccess = 2
+    }
+
+    [SerializeField, Range(1, 3600)]
+    private int roundDurationSeconds = 600;
+
+    private double nextTimeoutAttemptAt;
 
     private const string PhaseKey = "ti_phase";
     private const string RoomTokenKey = "ti_room_token";
@@ -23,7 +40,39 @@ public class Game : MonoBehaviourPunCallbacks
     public string StartError { get; private set; } = string.Empty;
 
     public bool HasStarted =>
-        PhotonNetwork.InRoom && HasPhase(PhotonNetwork.CurrentRoom, PlayingPhase);
+        PhotonNetwork.InRoom &&
+        (HasPhase(PhotonNetwork.CurrentRoom, PlayingPhase) ||
+         HasPhase(PhotonNetwork.CurrentRoom, FinishedPhase));
+
+    public bool IsLocalRoundParticipant
+    {
+        get
+        {
+            Photon.Realtime.Player player = PhotonNetwork.LocalPlayer;
+            return PhotonNetwork.InRoom &&
+                   player != null &&
+                   Array.IndexOf(GetRoundActors(PhotonNetwork.CurrentRoom), player.ActorNumber) >= 0;
+        }
+    }
+
+    public RoundOutcome Outcome => GetRoundOutcome(PhotonNetwork.CurrentRoom);
+
+    public double SecondsRemaining =>
+        TryGetRoundClock(PhotonNetwork.CurrentRoom, out _, out double remaining)
+            ? Math.Max(0d, remaining)
+            : 0d;
+
+    internal static RoundOutcome GetRoundOutcome(Room room)
+    {
+        if (!HasPhase(room, FinishedPhase) ||
+            !room.CustomProperties.TryGetValue(RoundOutcomeKey, out object value) ||
+            value is not int outcome)
+        {
+            return RoundOutcome.None;
+        }
+
+        return (RoundOutcome)outcome;
+    }
 
     public int ReadyPlayerCount => CountReadyPlayers(PhotonNetwork.CurrentRoom);
 
@@ -57,15 +106,44 @@ public class Game : MonoBehaviourPunCallbacks
     internal static bool TryGetPlayingRound(Room room, int actorNumber, out string token)
     {
         token = null;
-        if (!HasPhase(room, PlayingPhase) ||
-            Array.IndexOf(GetRoundActors(room), actorNumber) < 0 ||
-            !room.CustomProperties.TryGetValue(RoundTokenKey, out object value) ||
-            value is not string roundToken || string.IsNullOrEmpty(roundToken))
+        if (!TryGetRoundClock(room, out string roundToken, out double remaining) ||
+            remaining <= 0d ||
+            Array.IndexOf(GetRoundActors(room), actorNumber) < 0)
         {
             return false;
         }
 
         token = roundToken;
+        return true;
+    }
+
+    private static bool TryGetRoundClock(Room room, out string token, out double remaining)
+    {
+        token = null;
+        remaining = 0d;
+
+        if (!HasPhase(room, PlayingPhase) ||
+            !room.CustomProperties.TryGetValue(RoundTokenKey, out object tokenValue) ||
+            tokenValue is not string roundToken || string.IsNullOrEmpty(roundToken) ||
+            !room.CustomProperties.TryGetValue(RoundDeadlineKey, out object deadlineValue) ||
+            deadlineValue is not double deadline)
+        {
+            return false;
+        }
+
+        token = roundToken;
+        remaining = deadline - PhotonNetwork.Time;
+
+        // Photon 시간이 범위 끝에서 0으로 돌아가는 경우를 보정한다.
+        if (remaining > PhotonClockPeriod / 2d)
+        {
+            remaining -= PhotonClockPeriod;
+        }
+        else if (remaining < -PhotonClockPeriod / 2d)
+        {
+            remaining += PhotonClockPeriod;
+        }
+
         return true;
     }
 
@@ -144,11 +222,14 @@ public class Game : MonoBehaviourPunCallbacks
             return;
         }
 
+        int duration = Mathf.Clamp(roundDurationSeconds, 1, 3600);
         var changes = new Hashtable
         {
             [PhaseKey] = PlayingPhase,
             [RoundActorsKey] = readyActors.ToArray(),
-            [RoundTokenKey] = Guid.NewGuid().ToString("N")
+            [RoundTokenKey] = Guid.NewGuid().ToString("N"),
+            [RoundDeadlineKey] = (PhotonNetwork.Time + duration) % PhotonClockPeriod,
+            [RoundOutcomeKey] = (int)RoundOutcome.None
         };
 
         if (!TryGetComponent<TreasureCollection>(out var treasureCollection) ||
@@ -172,6 +253,61 @@ public class Game : MonoBehaviourPunCallbacks
         }
     }
 
+    private bool CanRequestRoundEnd =>
+        isActiveAndEnabled &&
+        PhotonNetwork.InRoom &&
+        !PhotonNetwork.OfflineMode &&
+        PhotonNetwork.IsConnectedAndReady &&
+        PhotonNetwork.IsMasterClient;
+
+    private void Update()
+    {
+        if (!CanRequestRoundEnd)
+        {
+            return;
+        }
+
+        Room room = PhotonNetwork.CurrentRoom;
+        double now = Time.unscaledTimeAsDouble;
+
+        if (now < nextTimeoutAttemptAt ||
+            !TryGetRoundClock(room, out string token, out double remaining) ||
+            remaining > 0d)
+        {
+            return;
+        }
+
+        nextTimeoutAttemptAt = now + 0.5d;
+        RequestRoundEnd(room, token, RoundOutcome.TimeExpired);
+    }
+
+    internal bool TryRequestTreasureSuccess(string requestedRoundToken)
+    {
+        if (!CanRequestRoundEnd)
+        {
+            return false;
+        }
+
+        Room room = PhotonNetwork.CurrentRoom;
+        if (!TryGetRoundClock(room, out string token, out double remaining) ||
+            token != requestedRoundToken || remaining <= 0d)
+        {
+            return false;
+        }
+
+        return RequestRoundEnd(room, token, RoundOutcome.TreasureSuccess);
+    }
+
+    private static bool RequestRoundEnd(Room room, string token, RoundOutcome outcome)
+    {
+        var changes = new Hashtable
+        {
+            [PhaseKey] = FinishedPhase,
+            [RoundOutcomeKey] = (int)outcome
+        };
+
+        return room.SetCustomProperties(changes, CreatePlayingRoundExpectation(token));
+    }
     public override void OnJoinedRoom()
     {
         ResetStartRequest();

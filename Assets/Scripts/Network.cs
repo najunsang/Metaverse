@@ -156,13 +156,17 @@ public class Network : MonoBehaviourPunCallbacks
         bool started = game.HasStarted;
         bool localPlaying = game.IsLocalRoundPlaying;
 
-        if (started && !localPlaying)
+        if (started && !game.IsLocalRoundParticipant)
         {
             RejectStartedRoom();
         }
         else if (localPlaying && !wasLocalRoundPlaying)
         {
             SetPanelOpen(false);
+        }
+        else if (started && !localPlaying)
+        {
+            SetPanelOpen(true);
         }
 
         wasLocalRoundPlaying = localPlaying;
@@ -182,9 +186,13 @@ public class Network : MonoBehaviourPunCallbacks
             return;
         }
 
-        if (started)
+        if (game.Outcome != Game.RoundOutcome.None)
         {
-            lobbyStatus.text = localPlaying ? "Round in progress." : "Round already started.";
+            lobbyStatus.text = "Round finished.";
+        }
+        else if (started)
+        {
+            lobbyStatus.text = localPlaying ? "Round in progress." : "Confirming round result.";
         }
         else if (game.StartPending)
         {
@@ -503,7 +511,7 @@ public class Network : MonoBehaviourPunCallbacks
         connectionStatus.text = $"In a Photon room ({PhotonNetwork.CloudRegion}).";
         SetPanelOpen(true);
 
-        if (game.HasStarted && !game.IsLocalRoundPlaying)
+        if (game.HasStarted && !game.IsLocalRoundParticipant)
         {
             RejectStartedRoom();
             return;
@@ -512,8 +520,7 @@ public class Network : MonoBehaviourPunCallbacks
         if (TrySpawnRoomPlayer())
         {
             UpdateRoomStatus();
-
-            if (!game.MarkLocalAvatarReady())
+            if (!game.HasStarted && !game.MarkLocalAvatarReady())
             {
                 status.text = "Could not mark the avatar ready. Leave and join again.";
             }
