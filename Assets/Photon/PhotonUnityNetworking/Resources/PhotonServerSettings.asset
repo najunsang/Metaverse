@@ -18,7 +18,7 @@ MonoBehaviour:
     AppIdChat: 
     AppIdVoice: 
     AppIdVideo: 
-    AppVersion: w04b-pun-1
+    AppVersion: w05a-pun-1
     UseNameServer: 1
     FixedRegion: kr
     Server: 

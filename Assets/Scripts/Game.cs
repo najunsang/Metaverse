@@ -106,15 +106,19 @@ public class Game : MonoBehaviourPunCallbacks
     internal static bool TryGetPlayingRound(Room room, int actorNumber, out string token)
     {
         token = null;
-        if (!TryGetRoundClock(room, out string roundToken, out double remaining) ||
-            remaining <= 0d ||
-            Array.IndexOf(GetRoundActors(room), actorNumber) < 0)
+        return Array.IndexOf(GetRoundActors(room), actorNumber) >= 0 &&
+               TryGetOpenRound(room, out token);
+    }
+
+    internal static bool TryGetOpenRound(Room room, out string token)
+    {
+        if (TryGetRoundClock(room, out token, out double remaining) && remaining > 0d)
         {
-            return false;
+            return true;
         }
 
-        token = roundToken;
-        return true;
+        token = null;
+        return false;
     }
 
     private static bool TryGetRoundClock(Room room, out string token, out double remaining)
@@ -236,6 +240,12 @@ public class Game : MonoBehaviourPunCallbacks
             !treasureCollection.TrySeedRound(changes))
         {
             StartError = "Check Treasure Collection, unique treasure IDs, and enabled non-trigger Box Colliders.";
+            return;
+        }
+
+        if (!TryGetComponent<Coop>(out var coop) || !coop.TrySeedRound(changes))
+        {
+            StartError = "Assign two separate trigger plates and a door to Coop on PhotonSession.";
             return;
         }
 
