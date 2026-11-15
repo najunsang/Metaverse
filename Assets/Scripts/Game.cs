@@ -239,7 +239,7 @@ public class Game : MonoBehaviourPunCallbacks
         if (!TryGetComponent<TreasureCollection>(out var treasureCollection) ||
             !treasureCollection.TrySeedRound(changes))
         {
-            StartError = "Check Treasure Collection, unique treasure IDs, and enabled non-trigger Box Colliders.";
+            StartError = "Check Treasure Collection: use unique chest IDs, exactly one Final Treasure, and enabled non-trigger Box Colliders.";
             return;
         }
 
@@ -291,9 +291,10 @@ public class Game : MonoBehaviourPunCallbacks
         RequestRoundEnd(room, token, RoundOutcome.TimeExpired);
     }
 
-    internal bool TryRequestTreasureSuccess(string requestedRoundToken)
+    internal bool TryRequestTreasureSuccess(
+        string requestedRoundToken, string treasureKey, int claimantActorNumber)
     {
-        if (!CanRequestRoundEnd)
+        if (!CanRequestRoundEnd || string.IsNullOrEmpty(treasureKey) || claimantActorNumber <= 0)
         {
             return false;
         }
@@ -305,10 +306,13 @@ public class Game : MonoBehaviourPunCallbacks
             return false;
         }
 
-        return RequestRoundEnd(room, token, RoundOutcome.TreasureSuccess);
+        return RequestRoundEnd(
+            room, token, RoundOutcome.TreasureSuccess, treasureKey, claimantActorNumber);
     }
 
-    private static bool RequestRoundEnd(Room room, string token, RoundOutcome outcome)
+    private static bool RequestRoundEnd(
+        Room room, string token, RoundOutcome outcome,
+        string treasureKey = null, int claimantActorNumber = 0)
     {
         var changes = new Hashtable
         {
@@ -316,8 +320,16 @@ public class Game : MonoBehaviourPunCallbacks
             [RoundOutcomeKey] = (int)outcome
         };
 
-        return room.SetCustomProperties(changes, CreatePlayingRoundExpectation(token));
+        Hashtable expected = CreatePlayingRoundExpectation(token);
+        if (treasureKey != null)
+        {
+            expected[treasureKey] = 0;
+            changes[treasureKey] = claimantActorNumber;
+        }
+
+        return room.SetCustomProperties(changes, expected);
     }
+
     public override void OnJoinedRoom()
     {
         ResetStartRequest();

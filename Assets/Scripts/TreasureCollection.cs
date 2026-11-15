@@ -15,11 +15,15 @@ public sealed class TreasureCollection : MonoBehaviourPunCallbacks, IOnEventCall
     [SerializeField] private TreasureChest[] chests = Array.Empty<TreasureChest>();
 
     private Interaction interaction;
+    private Game game;
+    private Coop coop;
 
     public override void OnEnable()
     {
         base.OnEnable();
         interaction = GetComponent<Interaction>();
+        game = GetComponent<Game>();
+        coop = GetComponent<Coop>();
 
         foreach (TreasureChest chest in chests)
         {
@@ -39,6 +43,7 @@ public sealed class TreasureCollection : MonoBehaviourPunCallbacks, IOnEventCall
             return false;
         }
 
+        int finalChestCount = 0;
         foreach (TreasureChest chest in chests)
         {
             if (chest == null || !chest.enabled || chest.TreasureId < 1 ||
@@ -55,17 +60,35 @@ public sealed class TreasureCollection : MonoBehaviourPunCallbacks, IOnEventCall
             }
 
             changes[key] = Unclaimed;
+            if (chest.IsFinalTreasure)
+            {
+                finalChestCount++;
+            }
         }
 
-        return true;
+        return finalChestCount == 1;
     }
 
     internal bool IsAvailable(TreasureChest chest)
     {
-        return isActiveAndEnabled &&
-               TryReadWinner(PhotonNetwork.CurrentRoom, chest.TreasureId, out int winner) &&
-               winner == Unclaimed;
+        Photon.Realtime.Player localActor = PhotonNetwork.LocalPlayer;
+        return localActor != null &&
+               IsAvailable(chest, PhotonNetwork.CurrentRoom, localActor.ActorNumber);
     }
+
+    private bool IsAvailable(TreasureChest chest, Room room, int actorNumber)
+    {
+        if (!isActiveAndEnabled ||
+            !TryReadWinner(room, chest.TreasureId, out int winner) || winner != Unclaimed)
+        {
+            return false;
+        }
+
+        return !chest.IsFinalTreasure ||
+               (coop != null && coop.TryGetUnlockParticipants(out int actorA, out int actorB) &&
+                (actorNumber == actorA || actorNumber == actorB));
+    }
+
 
     internal void RequestClaim(TreasureChest chest, Player player)
     {
@@ -121,13 +144,18 @@ public sealed class TreasureCollection : MonoBehaviourPunCallbacks, IOnEventCall
             view == null || view.OwnerActorNr != sender ||
             !view.TryGetComponent<PunPlayerAvatar>(out var avatar) ||
             !avatar.isActiveAndEnabled ||
-            chest == null || !chest.isActiveAndEnabled || !IsAvailable(chest) ||
+            chest == null || !chest.isActiveAndEnabled || !IsAvailable(chest, room, sender) ||
             !interaction.CanReachChest(avatar.transform, chest.Hitbox))
         {
             return;
         }
 
         string key = ChestKey(treasureId);
+        if (chest.IsFinalTreasure)
+        {
+            game.TryRequestTreasureSuccess(currentToken, key, sender);
+            return;
+        }
         Hashtable expected = Game.CreatePlayingRoundExpectation(currentToken);
         expected[key] = Unclaimed;
 
@@ -139,12 +167,25 @@ public sealed class TreasureCollection : MonoBehaviourPunCallbacks, IOnEventCall
         Room room = PhotonNetwork.CurrentRoom;
         foreach (TreasureChest chest in chests)
         {
-            if (chest != null && TryReadWinner(room, chest.TreasureId, out int winner) && winner > 0)
+            if (chest == null ||
+                !TryReadWinner(room, chest.TreasureId, out int winner) || winner <= 0)
+            {
+                continue;
+            }
+
+            if (!chest.IsFinalTreasure)
             {
                 yield return (chest.TreasureId, winner, chest.Points);
             }
+            else if (Game.GetRoundOutcome(room) == Game.RoundOutcome.TreasureSuccess &&
+                     coop != null && coop.TryGetUnlockParticipants(out int actorA, out int actorB))
+            {
+                yield return (chest.TreasureId, actorA, chest.Points);
+                yield return (chest.TreasureId, actorB, chest.Points);
+            }
         }
     }
+
 
     public override void OnJoinedRoom() => RefreshChests();
     public override void OnLeftRoom() => RefreshChests();
@@ -170,9 +211,11 @@ public sealed class TreasureCollection : MonoBehaviourPunCallbacks, IOnEventCall
             chest.gameObject.SetActive(!claimed);
             if (claimed)
             {
-                Debug.Log(
-                    $"Treasure {chest.TreasureId} claimed by actor {winner} ({chest.Points} points).",
-                    chest);
+                string message = chest.IsFinalTreasure
+                    ? $"Final treasure {chest.TreasureId} opened by actor {winner}."
+                    : $"Treasure {chest.TreasureId} claimed by actor {winner} ({chest.Points} points).";
+
+                Debug.Log(message, chest);
             }
         }
     }

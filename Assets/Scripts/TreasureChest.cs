@@ -5,11 +5,13 @@ public sealed class TreasureChest : Interactable
 {
     [SerializeField, Min(1)] private int treasureId = 1;
     [SerializeField] private bool rare;
+    [SerializeField] private bool finalTreasure;
 
     private TreasureCollection collection;
 
     internal int TreasureId => treasureId;
-    internal int Points => rare ? 300 : 100;
+    internal bool IsFinalTreasure => finalTreasure;
+    internal int Points => IsFinalTreasure ? 1000 : (rare ? 300 : 100);
     internal BoxCollider Hitbox => GetComponent<BoxCollider>();
 
     internal void Bind(TreasureCollection owner)
