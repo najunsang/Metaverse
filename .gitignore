@@ -24,3 +24,13 @@
 /.env
 /.env.*
 !/.env.example
+
+# Asset Store 디자인 에셋 원본
+/Assets/BluBlu Games/
+/Assets/BluBlu Games.meta
+/Assets/LowPolyTropicalEnvironment_LITE/
+/Assets/LowPolyTropicalEnvironment_LITE.meta
+/Assets/Free Low Poly Dungeon Pack/
+/Assets/Free Low Poly Dungeon Pack.meta
+/Assets/Floreswa/
+/Assets/Floreswa.meta
