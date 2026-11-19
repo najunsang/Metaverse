@@ -13,6 +13,9 @@ public class PunPlayerAvatar : MonoBehaviourPun, IPunInstantiateMagicCallback, I
     }
 
     [SerializeField] private Transform visual;
+    [SerializeField] private Animator locomotionAnimator;
+
+    private static readonly int LocomotionParameterId = Animator.StringToHash("Locomotion");
 
     private Player movement;
     private CharacterController controller;
@@ -50,6 +53,15 @@ public class PunPlayerAvatar : MonoBehaviourPun, IPunInstantiateMagicCallback, I
         }
 
         Locomotion locomotion = IsLocallyOwned ? ReadLocalLocomotion() : remoteLocomotion;
+        if (locomotionAnimator != null && locomotionAnimator.isActiveAndEnabled &&
+            locomotionAnimator.runtimeAnimatorController != null &&
+            locomotionAnimator.avatar != null && locomotionAnimator.avatar.isValid &&
+            locomotionAnimator.avatar.isHuman)
+        {
+            visual.localPosition = visualRestPosition;
+            locomotionAnimator.SetInteger(LocomotionParameterId, (int)locomotion);
+            return;
+        }
         if (locomotion == Locomotion.Idle)
         {
             visual.localPosition = visualRestPosition;
