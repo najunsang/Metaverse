@@ -10,6 +10,7 @@ public sealed class TreasureChest : Interactable
     private TreasureCollection collection;
 
     internal int TreasureId => treasureId;
+    internal bool IsRare => rare;
     internal bool IsFinalTreasure => finalTreasure;
     internal int Points => IsFinalTreasure ? 1000 : (rare ? 300 : 100);
     internal BoxCollider Hitbox => GetComponent<BoxCollider>();

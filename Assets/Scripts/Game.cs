@@ -174,8 +174,16 @@ public class Game : MonoBehaviourPunCallbacks
         return new Hashtable
         {
             [PhaseKey] = LobbyPhase,
+            [RoundTokenKey] = string.Empty,
+            [TreasureSpawnLayout.RoomKey] = new Hashtable(),
             [RoomTokenKey] = Guid.NewGuid().ToString("N")
         };
+    }
+
+    internal static bool IsResetLobby(Hashtable changedProperties)
+    {
+        return changedProperties.ContainsKey(RoomTokenKey) &&
+               HasPhase(PhotonNetwork.CurrentRoom, LobbyPhase);
     }
 
     public override void OnEnable()
@@ -239,7 +247,7 @@ public class Game : MonoBehaviourPunCallbacks
         if (!TryGetComponent<TreasureCollection>(out var treasureCollection) ||
             !treasureCollection.TrySeedRound(changes))
         {
-            StartError = "Check Treasure Collection: use unique chest IDs, exactly one Final Treasure, and enabled non-trigger Box Colliders.";
+            StartError = "Check Treasure Collection: chest IDs, colliders, or spawn points are misconfigured.";
             return;
         }
 
@@ -261,6 +269,35 @@ public class Game : MonoBehaviourPunCallbacks
         {
             StartError = "Could not send the start request. Try again.";
         }
+    }
+
+    public bool RequestRoundReset()
+    {
+        Room room = PhotonNetwork.CurrentRoom;
+        if (StartPending || !CanRequestRoundEnd || !HasPhase(room, FinishedPhase) ||
+            !room.CustomProperties.TryGetValue(RoundTokenKey, out object value) ||
+            value is not string token || string.IsNullOrEmpty(token) ||
+            !TryGetComponent<TreasureCollection>(out var treasures))
+        {
+            return false;
+        }
+
+        var changes = CreateLobbyProperties();
+        changes[RoundActorsKey] = Array.Empty<int>();
+        changes[RoundDeadlineKey] = 0d;
+        changes[RoundOutcomeKey] = (int)RoundOutcome.None;
+        treasures.ClearRound(changes);
+        Coop.ClearRound(changes);
+
+        var expected = new Hashtable { [PhaseKey] = FinishedPhase, [RoundTokenKey] = token };
+        StartError = string.Empty;
+        StartPending = room.SetCustomProperties(changes, expected);
+        if (!StartPending)
+        {
+            StartError = "Could not send the round reset request. Try again.";
+        }
+
+        return StartPending;
     }
 
     private bool CanRequestRoundEnd =>
@@ -338,17 +375,18 @@ public class Game : MonoBehaviourPunCallbacks
 
     public override void OnRoomPropertiesUpdate(Hashtable changedProperties)
     {
-        if (HasStarted)
+        if (changedProperties.ContainsKey(PhaseKey))
         {
             ResetStartRequest();
-            CloseStartedRoom();
         }
+
+        RefreshRoomAvailability();
     }
 
     public override void OnMasterClientSwitched(Photon.Realtime.Player newMasterClient)
     {
         ResetStartRequest();
-        CloseStartedRoom();
+        RefreshRoomAvailability();
     }
 
     public override void OnLeftRoom()
@@ -368,7 +406,7 @@ public class Game : MonoBehaviourPunCallbacks
             response.ReturnCode != 0)
         {
             StartPending = false;
-            StartError = $"Start request rejected ({response.ReturnCode}). Try again.";
+            StartError = $"Round request rejected ({response.ReturnCode}). Try again.";
         }
     }
 
@@ -384,6 +422,19 @@ public class Game : MonoBehaviourPunCallbacks
         if (PhotonNetwork.IsMasterClient && HasStarted && room.IsOpen)
         {
             room.IsOpen = false;
+        }
+    }
+
+    private void RefreshRoomAvailability()
+    {
+        Room room = PhotonNetwork.CurrentRoom;
+        if (PhotonNetwork.IsMasterClient && HasPhase(room, LobbyPhase) && !room.IsOpen)
+        {
+            room.IsOpen = true;
+        }
+        else
+        {
+            CloseStartedRoom();
         }
     }
 

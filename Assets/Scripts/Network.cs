@@ -1,3 +1,4 @@
+using ExitGames.Client.Photon;
 using Photon.Pun;
 using Photon.Realtime;
 using UnityEngine;
@@ -17,6 +18,7 @@ public class Network : MonoBehaviourPunCallbacks
 
     private const string RoomPlayerPrefabName = "NetworkPlayer";
     private global::Player roomPlayer;
+    private Transform roomSpawnPoint;
 
     private global::Player ControlledPlayer => roomPlayer != null ? roomPlayer : localPlayer;
 
@@ -364,6 +366,7 @@ public class Network : MonoBehaviourPunCallbacks
         }
 
         roomPlayer = movement;
+        roomSpawnPoint = spawnPoint;
         localPlayer.gameObject.SetActive(false);
         BindLocalPlayer(roomPlayer);
         return true;
@@ -391,6 +394,7 @@ public class Network : MonoBehaviourPunCallbacks
         }
 
         roomPlayer = null;
+        roomSpawnPoint = null;
         if (localPlayer == null || localCamera == null || localPlayer.gameObject.activeSelf)
         {
             return;
@@ -524,6 +528,26 @@ public class Network : MonoBehaviourPunCallbacks
             {
                 status.text = "Could not mark the avatar ready. Leave and join again.";
             }
+        }
+    }
+
+    public override void OnRoomPropertiesUpdate(Hashtable changedProperties)
+    {
+        if (!Game.IsResetLobby(changedProperties) || roomPlayer == null || roomSpawnPoint == null ||
+            !roomPlayer.TryGetComponent<PunPlayerAvatar>(out var avatar) || !avatar.IsLocallyOwned)
+        {
+            return;
+        }
+
+        SetPanelOpen(true);
+        CharacterController controller = roomPlayer.GetComponent<CharacterController>();
+        bool wasEnabled = controller.enabled;
+        controller.enabled = false;
+        roomPlayer.transform.SetPositionAndRotation(roomSpawnPoint.position, roomSpawnPoint.rotation);
+        controller.enabled = wasEnabled;
+        if (!game.MarkLocalAvatarReady())
+        {
+            status.text = "Could not mark the avatar ready. Leave and join again.";
         }
     }
 

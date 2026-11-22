@@ -40,11 +40,16 @@ public class Coop : MonoBehaviourPunCallbacks
             return false;
         }
 
+        ClearRound(changes);
+        return true;
+    }
+
+    internal static void ClearRound(Hashtable changes)
+    {
         changes[PlateAKey] = 0;
         changes[PlateBKey] = 0;
         changes[UnlockAKey] = 0;
         changes[UnlockBKey] = 0;
-        return true;
     }
 
     public bool TryGetUnlockParticipants(out int actorA, out int actorB)
