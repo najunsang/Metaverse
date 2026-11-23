@@ -260,6 +260,7 @@ public class Network : MonoBehaviourPunCallbacks
         panel.Add(roomName);
         panel.Add(createButton);
         panel.Add(joinButton);
+        panel.Add(new Button(() => Application.Quit()) { text = "Quit Game" });
         panel.Add(leaveButton);
         panel.Add(disconnectButton);
         panel.Add(status);
