@@ -46,6 +46,7 @@ public class Network : MonoBehaviourPunCallbacks
     private Label lobbyStatus;
     private Button startRoundButton;
     private Button hidePanelButton;
+    private Label controlsHelp;
 
     private bool wasLocalRoundPlaying;
     private bool rejectedStartedRoom;
@@ -107,6 +108,14 @@ public class Network : MonoBehaviourPunCallbacks
         }
 
         CreatePanel(document.rootVisualElement);
+        controlsHelp = new Label("WASD  Move\nLeft Shift  Sprint\nHold E  Interact\nEsc or F2  Resume")
+        {
+            pickingMode = PickingMode.Ignore
+        };
+        controlsHelp.style.whiteSpace = WhiteSpace.Normal;
+        controlsHelp.style.marginTop = 8;
+        controlsHelp.style.display = DisplayStyle.None;
+        hidePanelButton.parent.Add(controlsHelp);
         SetPanelOpen(true);
     }
 
@@ -134,7 +143,10 @@ public class Network : MonoBehaviourPunCallbacks
 
     private void Update()
     {
-        if (Application.isFocused && Keyboard.current?.f2Key.wasPressedThisFrame == true)
+        var keyboard = Keyboard.current;
+        if (Application.isFocused && keyboard != null &&
+            (keyboard.f2Key.wasPressedThisFrame ||
+             (game.IsLocalRoundPlaying && keyboard.escapeKey.wasPressedThisFrame)))
         {
             SetPanelOpen(!panelOpen);
         }
@@ -177,6 +189,7 @@ public class Network : MonoBehaviourPunCallbacks
             return;
         }
 
+        controlsHelp.style.display = localPlaying ? DisplayStyle.Flex : DisplayStyle.None;
         bool showStart = inRoom && !started && PhotonNetwork.IsMasterClient;
         startRoundButton.style.display = showStart ? DisplayStyle.Flex : DisplayStyle.None;
         startRoundButton.SetEnabled(showStart && game.CanStartRound);
