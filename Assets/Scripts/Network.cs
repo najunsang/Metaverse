@@ -82,7 +82,7 @@ public class Network : MonoBehaviourPunCallbacks
         PhotonNetwork.IsConnectedAndReady &&
         PhotonNetwork.NetworkClientState == ClientState.ConnectedToMasterServer;
 
-    private bool CanLeaveRoom =>
+    internal bool CanLeaveRoom =>
         !roomRequestPending &&
         PhotonNetwork.InRoom &&
         PhotonNetwork.IsConnectedAndReady;
@@ -152,6 +152,13 @@ public class Network : MonoBehaviourPunCallbacks
         }
 
         RefreshRoundFlow();
+
+        bool showingResults = game.Outcome != Game.RoundOutcome.None &&
+                              TryGetComponent<UI>(out var roundUi) &&
+                              roundUi.ShowsRoundResults;
+        panel.style.display = panelOpen && !showingResults
+            ? DisplayStyle.Flex
+            : DisplayStyle.None;
 
         if (panelOpen)
         {
@@ -490,7 +497,7 @@ public class Network : MonoBehaviourPunCallbacks
             : $"{action} request could not be sent.";
     }
 
-    private void LeaveCurrentRoom()
+    internal void LeaveCurrentRoom()
     {
         if (!CanLeaveRoom)
         {

@@ -10,6 +10,7 @@ public class UI : MonoBehaviour
     private Game game;
     private RoundScores scores;
     private Coop coop;
+    private Network network;
     private Label scoreLabel;
     private VisualElement gameplayHud;
     private Label timerLabel;
@@ -20,6 +21,17 @@ public class UI : MonoBehaviour
     private int previousPoints;
     private float noticeUntil;
     private bool doorWasOpen;
+
+    private VisualElement resultsView;
+    private Label resultTitle;
+    private Label resultStandings;
+    private Label resultStatus;
+    private Button replayButton;
+    private Button resultLeaveButton;
+
+    internal bool ShowsRoundResults =>
+        isActiveAndEnabled && resultsView != null &&
+        game.IsLocalRoundParticipant && game.Outcome != Game.RoundOutcome.None;
 
     private void OnEnable()
     {
@@ -69,6 +81,9 @@ public class UI : MonoBehaviour
         noticeUntil = 0f;
         doorWasOpen = false;
 
+        network = GetComponent<Network>();
+        CreateResultsView(root);
+
         scores.StandingsChanged += RefreshScores;
         RefreshScores();
     }
@@ -82,16 +97,25 @@ public class UI : MonoBehaviour
 
         scoreLabel?.RemoveFromHierarchy();
         gameplayHud?.RemoveFromHierarchy();
+        resultsView?.RemoveFromHierarchy();
         scoreLabel = null;
         gameplayHud = null;
         timerLabel = null;
         missionLabel = null;
         noticeRow = null;
         noticeLabel = null;
+        resultsView = null;
+        resultTitle = null;
+        resultStandings = null;
+        resultStatus = null;
+        replayButton = null;
+        resultLeaveButton = null;
     }
 
     private void Update()
     {
+        RefreshResultsView();
+
         bool showHud = game.IsLocalRoundParticipant && game.Outcome == Game.RoundOutcome.None;
         gameplayHud.style.display = showHud ? DisplayStyle.Flex : DisplayStyle.None;
 
@@ -129,23 +153,18 @@ public class UI : MonoBehaviour
     {
         Photon.Realtime.Player localPlayer = PhotonNetwork.LocalPlayer;
         Game.RoundOutcome outcome = game.Outcome;
-        var standings = outcome == Game.RoundOutcome.None
-            ? scores.Standings
-            : scores.FinalStandings;
+        bool finished = outcome != Game.RoundOutcome.None;
+        var standings = finished ? scores.FinalStandings : scores.Standings;
 
         if (localPlayer == null || !game.IsLocalRoundParticipant || standings.Count == 0)
         {
             previousPoints = -1;
             scoreLabel.style.display = DisplayStyle.None;
+            resultStandings.text = "Waiting for final standings...";
             return;
         }
 
-        var text = new StringBuilder(outcome switch
-        {
-            Game.RoundOutcome.TimeExpired => "Time expired — Team failed\nFinal standings",
-            Game.RoundOutcome.TreasureSuccess => "Treasure found — Team succeeded\nFinal standings",
-            _ => "Standings"
-        });
+        var text = new StringBuilder(finished ? "Final standings" : "Standings");
 
         foreach (var entry in standings)
         {
@@ -154,8 +173,7 @@ public class UI : MonoBehaviour
             if (entry.ActorNumber == localPlayer.ActorNumber)
             {
                 text.Append("You");
-                if (outcome == Game.RoundOutcome.None &&
-                    previousPoints >= 0 && entry.Points > previousPoints)
+                if (!finished && previousPoints >= 0 && entry.Points > previousPoints)
                 {
                     ShowNotice($"+{entry.Points - previousPoints} points");
                 }
@@ -170,8 +188,100 @@ public class UI : MonoBehaviour
             text.Append("  ").Append(entry.Points).Append(" pts");
         }
 
-        scoreLabel.text = text.ToString();
-        scoreLabel.style.display = DisplayStyle.Flex;
+        if (finished)
+        {
+            resultStandings.text = text.ToString();
+            scoreLabel.style.display = DisplayStyle.None;
+        }
+        else
+        {
+            scoreLabel.text = text.ToString();
+            scoreLabel.style.display = DisplayStyle.Flex;
+        }
+    }
+
+    private void CreateResultsView(VisualElement root)
+    {
+        resultsView = new VisualElement();
+        resultsView.style.position = Position.Absolute;
+        resultsView.style.top = 0;
+        resultsView.style.right = 0;
+        resultsView.style.bottom = 0;
+        resultsView.style.left = 0;
+        resultsView.style.justifyContent = Justify.Center;
+        resultsView.style.alignItems = Align.Center;
+        resultsView.style.backgroundColor = new Color(0.02f, 0.04f, 0.06f, 0.72f);
+        resultsView.style.display = DisplayStyle.None;
+
+        var card = new VisualElement();
+        card.style.width = Length.Percent(92);
+        card.style.maxWidth = 440;
+        card.style.paddingTop = 20;
+        card.style.paddingBottom = 20;
+        card.style.paddingLeft = 20;
+        card.style.paddingRight = 20;
+        card.style.backgroundColor = new Color(0.08f, 0.12f, 0.16f, 0.98f);
+        card.style.color = Color.white;
+
+        resultTitle = new Label();
+        resultTitle.style.fontSize = 28;
+        resultTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
+        resultTitle.style.marginBottom = 12;
+
+        resultStandings = new Label { enableRichText = false };
+        resultStandings.style.whiteSpace = WhiteSpace.Normal;
+        resultStandings.style.marginBottom = 12;
+
+        resultStatus = new Label { enableRichText = false };
+        resultStatus.style.whiteSpace = WhiteSpace.Normal;
+        resultStatus.style.marginBottom = 8;
+
+        replayButton = new Button(() => { game.RequestRoundReset(); }) { text = "Play Again" };
+        replayButton.style.minHeight = 36;
+        resultLeaveButton = new Button(() => network?.LeaveCurrentRoom()) { text = "Leave Room" };
+        resultLeaveButton.style.minHeight = 36;
+
+        card.Add(resultTitle);
+        card.Add(resultStandings);
+        card.Add(resultStatus);
+        card.Add(replayButton);
+        card.Add(resultLeaveButton);
+        resultsView.Add(card);
+        root.Add(resultsView);
+    }
+
+    private void RefreshResultsView()
+    {
+        bool showResults = ShowsRoundResults;
+        resultsView.style.display = showResults ? DisplayStyle.Flex : DisplayStyle.None;
+        if (!showResults)
+        {
+            return;
+        }
+
+        resultTitle.text = game.Outcome == Game.RoundOutcome.TreasureSuccess
+            ? "Team succeeded"
+            : "Time expired - Team failed";
+
+        bool isHost = PhotonNetwork.IsMasterClient;
+        replayButton.style.display = isHost ? DisplayStyle.Flex : DisplayStyle.None;
+        replayButton.SetEnabled(PhotonNetwork.IsConnectedAndReady && !game.StartPending);
+        resultLeaveButton.SetEnabled(network != null && network.CanLeaveRoom && !game.StartPending);
+
+        if (game.StartPending)
+        {
+            resultStatus.text = "Preparing the lobby...";
+        }
+        else if (isHost && !string.IsNullOrEmpty(game.StartError))
+        {
+            resultStatus.text = game.StartError;
+        }
+        else
+        {
+            resultStatus.text = isHost
+                ? "Play Again returns both players to the lobby."
+                : "Waiting for the host to play again.";
+        }
     }
 
     private void ShowNotice(string message)
