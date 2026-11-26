@@ -22,6 +22,8 @@ public class Coop : MonoBehaviourPunCallbacks
 
     private double nextSampleAt;
 
+    internal Transform GateTransform => lockedDoor != null ? lockedDoor.transform : null;
+
     private bool PlatesAreConfigured =>
         IsUsablePlate(plateA) && IsUsablePlate(plateB) && plateA != plateB;
 

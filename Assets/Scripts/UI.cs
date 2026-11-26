@@ -11,6 +11,8 @@ public class UI : MonoBehaviour
     private RoundScores scores;
     private Coop coop;
     private Network network;
+    private TreasureCollection treasures;
+    private RoundFeedback feedback;
     private Label scoreLabel;
     private VisualElement gameplayHud;
     private Label timerLabel;
@@ -28,6 +30,8 @@ public class UI : MonoBehaviour
     private Label resultStatus;
     private Button replayButton;
     private Button resultLeaveButton;
+    private Game.RoundOutcome shownResult;
+    private float resultShownAt;
 
     internal bool ShowsRoundResults =>
         isActiveAndEnabled && resultsView != null &&
@@ -82,6 +86,14 @@ public class UI : MonoBehaviour
         doorWasOpen = false;
 
         network = GetComponent<Network>();
+        treasures = GetComponent<TreasureCollection>();
+        feedback = new RoundFeedback(transform, root, coop != null ? coop.GateTransform : null);
+        if (treasures != null)
+        {
+            treasures.ChestClaimed += OnChestClaimed;
+        }
+
+        shownResult = Game.RoundOutcome.None;
         CreateResultsView(root);
 
         scores.StandingsChanged += RefreshScores;
@@ -94,6 +106,14 @@ public class UI : MonoBehaviour
         {
             scores.StandingsChanged -= RefreshScores;
         }
+
+        if (treasures != null)
+        {
+            treasures.ChestClaimed -= OnChestClaimed;
+        }
+
+        feedback?.Dispose();
+        feedback = null;
 
         scoreLabel?.RemoveFromHierarchy();
         gameplayHud?.RemoveFromHierarchy();
@@ -124,6 +144,11 @@ public class UI : MonoBehaviour
             displayedSeconds = -1;
             noticeUntil = 0f;
             doorWasOpen = false;
+            if (game.Outcome == Game.RoundOutcome.None)
+            {
+                feedback.ResetRound();
+            }
+
             return;
         }
 
@@ -135,6 +160,8 @@ public class UI : MonoBehaviour
         }
 
         bool doorOpen = coop != null && coop.TryGetUnlockParticipants(out _, out _);
+        feedback.SetGateUnlocked(doorOpen);
+        feedback.UpdatePickup();
         missionLabel.text = doorOpen
             ? "Mission\nFind the final treasure."
             : "Mission\nStand on separate plates.";
@@ -147,6 +174,15 @@ public class UI : MonoBehaviour
         noticeRow.style.display = Time.unscaledTime < noticeUntil
             ? DisplayStyle.Flex
             : DisplayStyle.None;
+    }
+
+    private void OnChestClaimed(TreasureChest chest, int winner)
+    {
+        if (!chest.IsFinalTreasure && game.IsLocalRoundPlaying &&
+            PhotonNetwork.LocalPlayer?.ActorNumber == winner)
+        {
+            feedback.ShowPickup(chest.transform.position + Vector3.up * 0.65f, chest.Points, chest.IsRare);
+        }
     }
 
     private void RefreshScores()
@@ -256,12 +292,22 @@ public class UI : MonoBehaviour
         resultsView.style.display = showResults ? DisplayStyle.Flex : DisplayStyle.None;
         if (!showResults)
         {
+            shownResult = Game.RoundOutcome.None;
             return;
         }
 
-        resultTitle.text = game.Outcome == Game.RoundOutcome.TreasureSuccess
-            ? "Team succeeded"
-            : "Time expired - Team failed";
+        Game.RoundOutcome outcome = game.Outcome;
+        if (shownResult != outcome)
+        {
+            shownResult = outcome;
+            resultShownAt = Time.unscaledTime;
+            bool success = outcome == Game.RoundOutcome.TreasureSuccess;
+            resultTitle.text = success ? "Team succeeded" : "Time expired - Team failed";
+            resultTitle.style.color = success ? new Color(1f, 0.84f, 0.48f) : new Color(1f, 0.66f, 0.58f);
+            feedback.ShowResult(success);
+        }
+
+        resultsView.style.opacity = Mathf.Clamp01((Time.unscaledTime - resultShownAt) / 0.35f);
 
         bool isHost = PhotonNetwork.IsMasterClient;
         replayButton.style.display = isHost ? DisplayStyle.Flex : DisplayStyle.None;

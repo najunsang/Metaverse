@@ -43,6 +43,22 @@ public class Network : MonoBehaviourPunCallbacks
     }
 
     private Game game;
+
+    private enum MenuPage
+    {
+        Title,
+        Matchmaking,
+        CreateRoom,
+        JoinRoom
+    }
+
+    private MenuPage menuPage;
+    private VisualElement titleView;
+    private VisualElement matchmakingView;
+    private VisualElement roomView;
+    private Label menuHeading;
+    private Label roomDetails;
+    private Button menuBackButton;
     private Label lobbyStatus;
     private Button startRoundButton;
     private Button hidePanelButton;
@@ -196,6 +212,7 @@ public class Network : MonoBehaviourPunCallbacks
             return;
         }
 
+        RefreshLobbyView(inRoom, localPlaying);
         controlsHelp.style.display = localPlaying ? DisplayStyle.Flex : DisplayStyle.None;
         bool showStart = inRoom && !started && PhotonNetwork.IsMasterClient;
         startRoundButton.style.display = showStart ? DisplayStyle.Flex : DisplayStyle.None;
@@ -250,50 +267,134 @@ public class Network : MonoBehaviourPunCallbacks
 
     private void CreatePanel(VisualElement root)
     {
+        menuPage = MenuPage.Title;
+
         panel = new VisualElement();
         panel.style.position = Position.Absolute;
-        panel.style.left = 16;
-        panel.style.top = 16;
-        panel.style.width = 360;
-        panel.style.paddingTop = 12;
-        panel.style.paddingBottom = 12;
-        panel.style.paddingLeft = 12;
-        panel.style.paddingRight = 12;
-        panel.style.backgroundColor = new Color(0.08f, 0.10f, 0.13f, 0.94f);
-        panel.style.color = Color.white;
+        panel.style.left = 0;
+        panel.style.right = 0;
+        panel.style.top = 0;
+        panel.style.bottom = 0;
+        panel.style.paddingLeft = 20;
+        panel.style.paddingRight = 20;
+        panel.style.justifyContent = Justify.Center;
+        panel.style.alignItems = Align.Center;
+        panel.style.backgroundColor = new Color(0.02f, 0.04f, 0.06f, 0.62f);
 
+        var card = new VisualElement();
+        card.style.width = Length.Percent(100);
+        card.style.maxWidth = 420;
+        card.style.paddingTop = 20;
+        card.style.paddingBottom = 20;
+        card.style.paddingLeft = 20;
+        card.style.paddingRight = 20;
+        card.style.backgroundColor = new Color(0.07f, 0.12f, 0.15f, 0.97f);
+        card.style.color = Color.white;
+        panel.Add(card);
+
+        menuHeading = new Label();
+        menuHeading.style.fontSize = 30;
+        menuHeading.style.unityFontStyleAndWeight = FontStyle.Bold;
+        menuHeading.style.marginBottom = 14;
+        card.Add(menuHeading);
+
+        titleView = new VisualElement();
+        titleView.Add(CreateMenuButton("Start Game", () => OpenMatchmaking(MenuPage.Matchmaking)));
+        titleView.Add(CreateMenuButton("Create Room", () => OpenMatchmaking(MenuPage.CreateRoom)));
+        titleView.Add(CreateMenuButton("Join Room", () => OpenMatchmaking(MenuPage.JoinRoom)));
+        titleView.Add(CreateMenuButton("Quit Game", () => Application.Quit()));
+        card.Add(titleView);
+
+        matchmakingView = new VisualElement();
         roomName = new TextField("Room name");
-        connectButton = new Button(ConnectToCloud) { text = "Connect to Photon Cloud" };
-        createButton = new Button(() => RequestRoom(true)) { text = "Create Room" };
-        joinButton = new Button(() => RequestRoom(false)) { text = "Join Room" };
-        leaveButton = new Button(LeaveCurrentRoom) { text = "Leave Room" };
-        disconnectButton = new Button(DisconnectFromCloud) { text = "Cancel / Disconnect" };
+        roomName.style.marginBottom = 8;
+        connectButton = CreateMenuButton("Connect to Photon Cloud", ConnectToCloud);
+        createButton = CreateMenuButton("Create Room", () => RequestRoom(true));
+        joinButton = CreateMenuButton("Join Room", () => RequestRoom(false));
+        menuBackButton = CreateMenuButton("Back", () =>
+        {
+            menuPage = MenuPage.Title;
+            status.text = string.Empty;
+        });
+
+        matchmakingView.Add(connectButton);
+        matchmakingView.Add(roomName);
+        matchmakingView.Add(createButton);
+        matchmakingView.Add(joinButton);
+        matchmakingView.Add(menuBackButton);
+        card.Add(matchmakingView);
+
+        roomView = new VisualElement();
+        roomDetails = new Label { enableRichText = false };
+        roomDetails.style.whiteSpace = WhiteSpace.Normal;
+        roomDetails.style.marginBottom = 8;
+        lobbyStatus = new Label();
+        lobbyStatus.style.whiteSpace = WhiteSpace.Normal;
+        startRoundButton = CreateMenuButton("Start Round", game.RequestStartRound);
+        hidePanelButton = CreateMenuButton("Resume (Esc / F2)", () => SetPanelOpen(false));
+        leaveButton = CreateMenuButton("Leave Room", LeaveCurrentRoom);
+        roomView.Add(roomDetails);
+        roomView.Add(lobbyStatus);
+        roomView.Add(startRoundButton);
+        roomView.Add(hidePanelButton);
+        roomView.Add(leaveButton);
+        card.Add(roomView);
 
         connectionStatus = new Label("Photon Cloud disconnected.");
         connectionStatus.style.whiteSpace = WhiteSpace.Normal;
         status = new Label { enableRichText = false };
         status.style.whiteSpace = WhiteSpace.Normal;
+        disconnectButton = CreateMenuButton("Cancel / Disconnect", DisconnectFromCloud);
+        card.Add(connectionStatus);
+        card.Add(status);
+        card.Add(disconnectButton);
 
-        panel.Add(new Label("Photon Cloud"));
-        panel.Add(connectionStatus);
-        panel.Add(connectButton);
-        panel.Add(roomName);
-        panel.Add(createButton);
-        panel.Add(joinButton);
-        panel.Add(new Button(() => Application.Quit()) { text = "Quit Game" });
-        panel.Add(leaveButton);
-        panel.Add(disconnectButton);
-        panel.Add(status);
-
-        lobbyStatus = new Label();
-        lobbyStatus.style.whiteSpace = WhiteSpace.Normal;
-        startRoundButton = new Button(game.RequestStartRound) { text = "Start Round" };
-        hidePanelButton = new Button(() => SetPanelOpen(false)) { text = "Hide panel (F2)" };
-
-        panel.Add(lobbyStatus);
-        panel.Add(startRoundButton);
-        panel.Add(hidePanelButton);
         root.Add(panel);
+        RefreshLobbyView(PhotonNetwork.InRoom, game.IsLocalRoundPlaying);
+    }
+
+    private static Button CreateMenuButton(string text, System.Action clicked)
+    {
+        var button = new Button(clicked) { text = text };
+        button.style.minHeight = 36;
+        button.style.marginBottom = 6;
+        return button;
+    }
+
+    private void OpenMatchmaking(MenuPage page)
+    {
+        menuPage = page;
+        if (CanConnect)
+        {
+            ConnectToCloud();
+        }
+    }
+
+    private void RefreshLobbyView(bool inRoom, bool localPlaying)
+    {
+        bool showTitle = !inRoom && menuPage == MenuPage.Title;
+        titleView.style.display = showTitle ? DisplayStyle.Flex : DisplayStyle.None;
+        matchmakingView.style.display = !showTitle && !inRoom ? DisplayStyle.Flex : DisplayStyle.None;
+        roomView.style.display = inRoom ? DisplayStyle.Flex : DisplayStyle.None;
+
+        menuHeading.text = inRoom ? "Room Lobby" : menuPage switch
+        {
+            MenuPage.CreateRoom => "Create Room",
+            MenuPage.JoinRoom => "Join Room",
+            MenuPage.Matchmaking => "Find a Room",
+            _ => "Treasure Island"
+        };
+
+        connectButton.style.display = CanConnect ? DisplayStyle.Flex : DisplayStyle.None;
+        createButton.style.display = menuPage == MenuPage.JoinRoom ? DisplayStyle.None : DisplayStyle.Flex;
+        joinButton.style.display = menuPage == MenuPage.CreateRoom ? DisplayStyle.None : DisplayStyle.Flex;
+        menuBackButton.SetEnabled(!roomRequestPending);
+        connectionStatus.style.display = showTitle ? DisplayStyle.None : DisplayStyle.Flex;
+        status.style.display = !showTitle && !string.IsNullOrEmpty(status.text)
+            ? DisplayStyle.Flex
+            : DisplayStyle.None;
+        disconnectButton.style.display = !showTitle && CanDisconnect ? DisplayStyle.Flex : DisplayStyle.None;
+        hidePanelButton.style.display = localPlaying ? DisplayStyle.Flex : DisplayStyle.None;
     }
 
     private void SetPanelOpen(bool open)
@@ -542,13 +643,11 @@ public class Network : MonoBehaviourPunCallbacks
             return;
         }
 
-        if (TrySpawnRoomPlayer())
+        status.text = string.Empty;
+        UpdateRoomStatus();
+        if (TrySpawnRoomPlayer() && !game.HasStarted && !game.MarkLocalAvatarReady())
         {
-            UpdateRoomStatus();
-            if (!game.HasStarted && !game.MarkLocalAvatarReady())
-            {
-                status.text = "Could not mark the avatar ready. Leave and join again.";
-            }
+            status.text = "Could not mark the avatar ready. Leave and join again.";
         }
     }
 
@@ -619,9 +718,9 @@ public class Network : MonoBehaviourPunCallbacks
     private void UpdateRoomStatus()
     {
         Room room = PhotonNetwork.CurrentRoom;
-        if (!roomRequestPending && room != null && roomPlayer != null)
+        if (!roomRequestPending && room != null)
         {
-            status.text = $"Room '{room.Name}' ({room.PlayerCount}/{room.MaxPlayers}).";
+            roomDetails.text = $"Room: {room.Name}\nPlayers: {room.PlayerCount}/{room.MaxPlayers}";
         }
     }
 }   

@@ -12,6 +12,8 @@ public sealed class TreasureCollection : MonoBehaviourPunCallbacks, IOnEventCall
     private const byte ClaimEventCode = 41;
     private const int Unclaimed = 0;
 
+    internal event Action<TreasureChest, int> ChestClaimed;
+
     [SerializeField] private TreasureChest[] chests = Array.Empty<TreasureChest>();
     [SerializeField] private bool randomizeTreasureSpawns;
     [SerializeField] private Transform commonSpawnSpots;
@@ -302,6 +304,7 @@ public sealed class TreasureCollection : MonoBehaviourPunCallbacks, IOnEventCall
                     : $"Treasure {chest.TreasureId} claimed by actor {winner} ({chest.Points} points).";
 
                 Debug.Log(message, chest);
+                ChestClaimed?.Invoke(chest, winner);
             }
         }
 
