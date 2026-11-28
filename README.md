@@ -165,7 +165,7 @@ packages: "Photon PUN 2 2.56, NGO 및 Unity Transport 제거"
 connection: "Photon Cloud, App Version w02a-pun-1, Fixed Region kr"
 current_task: W06-A1
 last_applied: W06-A # 사용자 보고 기준
-last_commit: "144eb94 (W06-A3) 블록아웃 보존과 플레이용 섬 씬 구성"
+last_commit: "144eb94 (W06-A) 블록아웃 보존과 플레이용 섬 씬 구성"
 applied_tasks: [W01-A, W01-B, W01-C, W02-A-PUN, W02-A, W02-B, W02-C, W03-A, W03-B, W04-A, W04-B, W05-A, W05-B, W06-A] # W02-C 이후 사용자 보고 기준
 proposed_task: 없음
 verification: "W06-A까지 사용자 완료 보고; 현재 코드/씬/컴파일/실제 PC 2대 검증 결과 미확인"
