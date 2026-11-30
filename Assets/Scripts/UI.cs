@@ -302,7 +302,12 @@ public class UI : MonoBehaviour
             shownResult = outcome;
             resultShownAt = Time.unscaledTime;
             bool success = outcome == Game.RoundOutcome.TreasureSuccess;
-            resultTitle.text = success ? "Team succeeded" : "Time expired - Team failed";
+            resultTitle.text = outcome switch
+            {
+                Game.RoundOutcome.TreasureSuccess => "Team succeeded",
+                Game.RoundOutcome.PlayerLeft => "Connection lost - Round ended",
+                _ => "Time expired - Team failed"
+            };
             resultTitle.style.color = success ? new Color(1f, 0.84f, 0.48f) : new Color(1f, 0.66f, 0.58f);
             feedback.ShowResult(success);
         }
@@ -310,6 +315,8 @@ public class UI : MonoBehaviour
         resultsView.style.opacity = Mathf.Clamp01((Time.unscaledTime - resultShownAt) / 0.35f);
 
         bool isHost = PhotonNetwork.IsMasterClient;
+        bool teammateLeft = outcome == Game.RoundOutcome.PlayerLeft;
+        replayButton.text = teammateLeft ? "Return to Lobby" : "Play Again";
         replayButton.style.display = isHost ? DisplayStyle.Flex : DisplayStyle.None;
         replayButton.SetEnabled(PhotonNetwork.IsConnectedAndReady && !game.StartPending);
         resultLeaveButton.SetEnabled(network != null && network.CanLeaveRoom && !game.StartPending);
@@ -324,7 +331,9 @@ public class UI : MonoBehaviour
         }
         else
         {
-            resultStatus.text = isHost
+            resultStatus.text = isHost && teammateLeft
+                ? "Your score is shown above. Return to the lobby to invite a teammate."
+                : isHost
                 ? "Play Again returns both players to the lobby."
                 : "Waiting for the host to play again.";
         }

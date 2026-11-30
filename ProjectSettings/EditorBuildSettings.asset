@@ -8,9 +8,12 @@ EditorBuildSettings:
   - enabled: 0
     path: Assets/Scenes/SampleScene.unity
     guid: 99c9720ab356a0642a771bea13969a05
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/IslandGame.unity
     guid: 6c1320b0e75b40644ab2368872f713ec
+  - enabled: 1
+    path: Assets/Scenes/Treasure Island.unity
+    guid: 49d35e94a4f7db7448b5c57da8798bc7
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   m_UseUCBPForAssetBundles: 0

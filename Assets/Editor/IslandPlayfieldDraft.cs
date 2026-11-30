@@ -51,7 +51,9 @@ internal static class IslandPlayfieldDraft
         var oldUnderground = root.Find("지하");
         var oldScenery = main.transform.Find("Island Draft Scenery");
         var bridge = root.Find("스폰 섬 연결 다리");
-        var bridgeDeck = root.Find("보행 충돌면");
+        var bridgeDeck = bridge != null ? bridge.Find(IslandMapCollisionRepair.BridgeDeckName) : null;
+        if (bridgeDeck == null)
+            bridgeDeck = root.Find(IslandMapCollisionRepair.BridgeDeckName);
         if (oldUnderground == null || oldScenery == null || bridge == null || bridgeDeck == null)
             throw new InvalidOperationException("기존에 생성된 지하, 나무·바위 또는 다리를 찾지 못했습니다.");
 
@@ -88,7 +90,7 @@ internal static class IslandPlayfieldDraft
         UnityEngine.Object.DestroyImmediate(oldUnderground.gameObject);
         UnityEngine.Object.DestroyImmediate(oldScenery.gameObject);
         IslandDraftScenery.Place(main, points, new Vector4(18f, 34f, 28f, 34f), WaterY, 4f);
-        ConfigureBridgeCollision(bridge, bridgeDeck.GetComponent<BoxCollider>());
+        IslandMapCollisionRepair.AlignBridgeDeck(bridge, bridgeDeck);
         Find(scene, "Main Camera").GetComponent<Camera>().nearClipPlane = 0.12f;
 
         var terrainCopy = CopyTerrain(main.terrainData);
@@ -126,6 +128,69 @@ internal static class IslandPlayfieldDraft
             throw new InvalidOperationException("구역을 채운 Treasure Island 씬을 저장하지 못했습니다.");
 
         Debug.Log($"TREASURE ISLAND ZONES SAVED: {surface}, {interior}");
+    }
+
+    public static void RepairSavedSceneRendering()
+    {
+        if (!Application.isBatchMode)
+            throw new InvalidOperationException("저장된 씬 적용은 Unity 배치 모드에서 실행하세요.");
+
+        Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+        var main = Find(scene, "Main Island").GetComponent<Terrain>();
+        var root = Find(scene, PlayfieldName);
+        var points = ReadSketchPoints(main);
+        string result = IslandMapRenderingRepair.Apply(scene, main, root, points);
+        EditorSceneManager.MarkSceneDirty(scene);
+        if (!EditorSceneManager.SaveScene(scene))
+            throw new InvalidOperationException("렌더링을 보완한 Treasure Island 씬을 저장하지 못했습니다.");
+
+        Debug.Log($"TREASURE ISLAND RENDER REPAIR SAVED: {result}");
+    }
+
+    public static void ExpandSavedRockField()
+    {
+        if (!Application.isBatchMode)
+            throw new InvalidOperationException("저장된 씬 적용은 Unity 배치 모드에서 실행하세요.");
+
+        Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+        var main = Find(scene, "Main Island").GetComponent<Terrain>();
+        var root = Find(scene, PlayfieldName);
+        var area = root.Find("구역 장식/C 바위 지대");
+        if (area == null)
+            throw new InvalidOperationException("씬에서 C 바위 지대를 찾지 못했습니다.");
+
+        int count = new IslandZoneDressing(main, ReadSketchPoints(main), scene).AddBoulderClusters(area);
+        EditorSceneManager.MarkSceneDirty(scene);
+        if (!EditorSceneManager.SaveScene(scene))
+            throw new InvalidOperationException("대형 바위를 추가한 Treasure Island 씬을 저장하지 못했습니다.");
+
+        Debug.Log($"TREASURE ISLAND LARGE BOULDERS SAVED: {count}");
+    }
+
+    public static void AdjustSavedMapColliders()
+    {
+        if (!Application.isBatchMode)
+            throw new InvalidOperationException("저장된 씬 적용은 Unity 배치 모드에서 실행하세요.");
+
+        Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+        var root = Find(scene, PlayfieldName);
+        var bridge = root.Find("스폰 섬 연결 다리");
+        if (bridge == null)
+            throw new InvalidOperationException("현재 씬의 스폰 섬 연결 다리를 찾을 수 없습니다.");
+
+        var deck = bridge.Find(IslandMapCollisionRepair.BridgeDeckName)
+            ?? root.Find(IslandMapCollisionRepair.BridgeDeckName);
+        if (deck == null)
+            deck = MakeGroup(IslandMapCollisionRepair.BridgeDeckName, bridge);
+
+        string bridgeResult = IslandMapCollisionRepair.AlignBridgeDeck(bridge, deck);
+        string propResult = IslandMapCollisionRepair.RepairLargeProps(scene);
+        string flowerResult = IslandMapCollisionRepair.CheckFlowerMaterials(scene);
+        EditorSceneManager.MarkSceneDirty(scene);
+        if (!EditorSceneManager.SaveScene(scene))
+            throw new InvalidOperationException("Collider를 수정한 씬을 저장하지 못했습니다.");
+
+        Debug.Log($"TREASURE ISLAND COLLIDERS SAVED: {bridgeResult}, 기물 {propResult}, {flowerResult}");
     }
 
     private static Vector2[] ReadSketchPoints(Terrain main)
@@ -296,26 +361,8 @@ internal static class IslandPlayfieldDraft
             new Vector3(bounds.center.x, bounds.center.y, bounds.center.z), scale), meshRotation);
         PrefabUtility.RecordPrefabInstancePropertyModifications(bridge.transform);
 
-        var deck = MakeGroup("보행 충돌면", parent);
-        deck.SetPositionAndRotation(mid - orientation * Vector3.up * 0.15f, orientation);
-        var collider = deck.gameObject.AddComponent<BoxCollider>();
-        collider.size = new Vector3(2.65f, 0.24f, length);
-        ConfigureBridgeCollision(bridge.transform, collider);
-    }
-
-    private static void ConfigureBridgeCollision(Transform bridge, BoxCollider deck)
-    {
-        foreach (var collider in bridge.GetComponentsInChildren<MeshCollider>())
-        {
-            collider.enabled = false;
-            PrefabUtility.RecordPrefabInstancePropertyModifications(collider);
-        }
-
-        Vector3 meshSize = bridge.GetComponent<MeshFilter>().sharedMesh.bounds.size;
-        float length = meshSize.x >= meshSize.z
-            ? meshSize.x * Mathf.Abs(bridge.localScale.x)
-            : meshSize.z * Mathf.Abs(bridge.localScale.z);
-        deck.size = new Vector3(2.9f, deck.size.y, length + 0.35f);
+        var deck = MakeGroup(IslandMapCollisionRepair.BridgeDeckName, bridge.transform);
+        IslandMapCollisionRepair.AlignBridgeDeck(bridge.transform, deck);
     }
 
     private static void ConnectCoopGate(Transform parent, GameObject prefab,

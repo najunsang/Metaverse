@@ -10,6 +10,7 @@ using UnityEngine.UIElements;
 public class Network : MonoBehaviourPunCallbacks
 {
     private const byte RoomCapacity = 2;
+    private const double ReconnectRetrySeconds = 3d;
 
     [SerializeField] private global::Player localPlayer;
     [SerializeField] private ThirdPersonCamera localCamera;
@@ -19,6 +20,17 @@ public class Network : MonoBehaviourPunCallbacks
     private const string RoomPlayerPrefabName = "NetworkPlayer";
     private global::Player roomPlayer;
     private Transform roomSpawnPoint;
+    private bool resumeRoundOnDisconnect;
+    private string reconnectRoomName;
+    private double reconnectUntil;
+    private double nextReconnectAt;
+    private double rejoinAvatarAt;
+    private Transform recoverySpawnPoint;
+    private Vector3 recoveryPosition;
+    private Quaternion recoveryRotation;
+    private bool hasRecoveryPose;
+
+    private bool IsReconnecting => reconnectUntil > 0d;
 
     private global::Player ControlledPlayer => roomPlayer != null ? roomPlayer : localPlayer;
 
@@ -94,6 +106,7 @@ public class Network : MonoBehaviourPunCallbacks
 
     private bool CanUseMatchmaking =>
         !roomRequestPending &&
+        !IsReconnecting &&
         !PhotonNetwork.OfflineMode &&
         PhotonNetwork.IsConnectedAndReady &&
         PhotonNetwork.NetworkClientState == ClientState.ConnectedToMasterServer;
@@ -159,6 +172,8 @@ public class Network : MonoBehaviourPunCallbacks
 
     private void Update()
     {
+        UpdateReconnect();
+        FinishRejoinAvatar();
         var keyboard = Keyboard.current;
         if (Application.isFocused && keyboard != null &&
             (keyboard.f2Key.wasPressedThisFrame ||
@@ -178,12 +193,12 @@ public class Network : MonoBehaviourPunCallbacks
 
         if (panelOpen)
         {
-            connectButton.SetEnabled(CanConnect);
+            connectButton.SetEnabled(CanConnect && !IsReconnecting);
             createButton.SetEnabled(CanUseMatchmaking);
             joinButton.SetEnabled(CanUseMatchmaking);
             roomName.SetEnabled(CanUseMatchmaking);
             leaveButton.SetEnabled(CanLeaveRoom);
-            disconnectButton.SetEnabled(CanDisconnect);
+            disconnectButton.SetEnabled(CanDisconnect || IsReconnecting);
         }
     }
 
@@ -192,12 +207,21 @@ public class Network : MonoBehaviourPunCallbacks
         bool inRoom = PhotonNetwork.InRoom;
         bool started = game.HasStarted;
         bool localPlaying = game.IsLocalRoundPlaying;
+        if (inRoom)
+        {
+            resumeRoundOnDisconnect = started && game.IsLocalRoundParticipant && game.Outcome == Game.RoundOutcome.None;
+            if (resumeRoundOnDisconnect)
+            {
+                reconnectRoomName = PhotonNetwork.CurrentRoom.Name;
+                CaptureRecoveryPose();
+            }
+        }
 
         if (started && !game.IsLocalRoundParticipant)
         {
             RejectStartedRoom();
         }
-        else if (localPlaying && !wasLocalRoundPlaying)
+        else if (localPlaying && !wasLocalRoundPlaying && rejoinAvatarAt == 0d)
         {
             SetPanelOpen(false);
         }
@@ -206,7 +230,7 @@ public class Network : MonoBehaviourPunCallbacks
             SetPanelOpen(true);
         }
 
-        wasLocalRoundPlaying = localPlaying;
+        wasLocalRoundPlaying = localPlaying && rejoinAvatarAt == 0d;
         if (!panelOpen)
         {
             return;
@@ -217,11 +241,17 @@ public class Network : MonoBehaviourPunCallbacks
         bool showStart = inRoom && !started && PhotonNetwork.IsMasterClient;
         startRoundButton.style.display = showStart ? DisplayStyle.Flex : DisplayStyle.None;
         startRoundButton.SetEnabled(showStart && game.CanStartRound);
-        hidePanelButton.SetEnabled(!inRoom || localPlaying);
+        hidePanelButton.SetEnabled((!inRoom && !IsReconnecting) || localPlaying);
         lobbyStatus.style.display = inRoom ? DisplayStyle.Flex : DisplayStyle.None;
 
         if (!inRoom)
         {
+            return;
+        }
+
+        if (game.IsWaitingForReconnect)
+        {
+            lobbyStatus.text = $"Waiting for your teammate to reconnect ({game.ReconnectSecondsRemaining}s). Round paused.";
             return;
         }
 
@@ -399,7 +429,8 @@ public class Network : MonoBehaviourPunCallbacks
 
     private void SetPanelOpen(bool open)
     {
-        if (!open && isActiveAndEnabled && PhotonNetwork.InRoom && !game.IsLocalRoundPlaying)
+        if (!open && (IsReconnecting || rejoinAvatarAt > 0d
+            || isActiveAndEnabled && PhotonNetwork.InRoom && !game.IsLocalRoundPlaying))
         {
             return;
         }
@@ -465,11 +496,11 @@ public class Network : MonoBehaviourPunCallbacks
             return false;
         }
 
-        Transform spawnPoint = ChooseSpawnPoint();
+        Transform spawnPoint = recoverySpawnPoint != null ? recoverySpawnPoint : ChooseSpawnPoint();
         GameObject instance = PhotonNetwork.Instantiate(
             RoomPlayerPrefabName,
-            spawnPoint.position,
-            spawnPoint.rotation);
+            hasRecoveryPose ? recoveryPosition : spawnPoint.position,
+            hasRecoveryPose ? recoveryRotation : spawnPoint.rotation);
 
         if (instance == null ||
             !instance.TryGetComponent<PunPlayerAvatar>(out var avatar) ||
@@ -487,11 +518,16 @@ public class Network : MonoBehaviourPunCallbacks
             return false;
         }
 
+        BindRoomPlayer(movement, spawnPoint);
+        return true;
+    }
+
+    private void BindRoomPlayer(global::Player movement, Transform spawnPoint)
+    {
         roomPlayer = movement;
         roomSpawnPoint = spawnPoint;
         localPlayer.gameObject.SetActive(false);
         BindLocalPlayer(roomPlayer);
-        return true;
     }
 
     private Transform ChooseSpawnPoint()
@@ -542,7 +578,7 @@ public class Network : MonoBehaviourPunCallbacks
 
     private void ConnectToCloud()
     {
-        if (!CanConnect)
+        if (!CanConnect || IsReconnecting)
         {
             return;
         }
@@ -587,6 +623,8 @@ public class Network : MonoBehaviourPunCallbacks
             ? PhotonNetwork.CreateRoom(name, new RoomOptions
             {
                 MaxPlayers = RoomCapacity,
+                PlayerTtl = Game.ReconnectGraceSeconds * 1000,
+                EmptyRoomTtl = Game.ReconnectGraceSeconds * 1000,
                 IsOpen = true,
                 IsVisible = false,
                 CustomRoomProperties = Game.CreateLobbyProperties()
@@ -613,12 +651,27 @@ public class Network : MonoBehaviourPunCallbacks
 
     private void DisconnectFromCloud()
     {
+        if (IsReconnecting)
+        {
+            CancelReconnect();
+            status.text = "Reconnect cancelled.";
+        }
+
         if (!CanDisconnect)
         {
             return;
         }
 
         disconnectRequested = true;
+        if (PhotonNetwork.InRoom)
+        {
+            roomRequestPending = PhotonNetwork.LeaveRoom(false);
+            disconnectRequested = roomRequestPending;
+            status.text = roomRequestPending ? "Leaving the room before disconnecting."
+                                             : "Could not leave the room.";
+            return;
+        }
+
         connectionStatus.text = "Disconnecting from Photon Cloud.";
         status.text = string.Empty;
         PhotonNetwork.Disconnect();
@@ -626,11 +679,21 @@ public class Network : MonoBehaviourPunCallbacks
 
     public override void OnConnectedToMaster()
     {
+        if (disconnectRequested)
+        {
+            PhotonNetwork.Disconnect();
+            return;
+        }
+
+        if (!IsReconnecting)
+            CancelReconnect();
         connectionStatus.text = $"Photon Cloud ready ({PhotonNetwork.CloudRegion}).";
     }
 
     public override void OnJoinedRoom()
     {
+        bool rejoined = PhotonNetwork.LocalPlayer?.HasRejoined == true;
+        reconnectUntil = 0d;
         roomRequestPending = false;
         rejectedStartedRoom = false;
         wasLocalRoundPlaying = false;
@@ -639,12 +702,21 @@ public class Network : MonoBehaviourPunCallbacks
 
         if (game.HasStarted && !game.IsLocalRoundParticipant)
         {
+            CancelReconnect();
             RejectStartedRoom();
             return;
         }
 
         status.text = string.Empty;
         UpdateRoomStatus();
+        if (rejoined)
+        {
+            rejoinAvatarAt = Time.unscaledTimeAsDouble + 1d;
+            status.text = "Rejoined the room. Restoring your explorer.";
+            return;
+        }
+
+        CancelReconnect();
         if (TrySpawnRoomPlayer() && !game.HasStarted && !game.MarkLocalAvatarReady())
         {
             status.text = "Could not mark the avatar ready. Leave and join again.";
@@ -679,13 +751,28 @@ public class Network : MonoBehaviourPunCallbacks
 
     public override void OnJoinRoomFailed(short returnCode, string message)
     {
+        bool rejoinFailed = IsReconnecting;
         roomRequestPending = false;
-        status.text = $"Could not join room ({returnCode}). {message}";
+        if (rejoinFailed && returnCode == Photon.Realtime.ErrorCode.JoinFailedFoundActiveJoiner)
+        {
+            nextReconnectAt = Time.unscaledTimeAsDouble + ReconnectRetrySeconds;
+            return;
+        }
+
+        if (rejoinFailed)
+            CancelReconnect();
+        status.text = rejoinFailed ? $"Could not rejoin the round ({returnCode}). {message}"
+            : $"Could not join room ({returnCode}). {message}";
     }
 
     public override void OnLeftRoom()
     {
+        // PUN invokes OnLeftRoom before OnDisconnected when the game-server connection drops.
+        if (!resumeRoundOnDisconnect || roomRequestPending || disconnectRequested || rejectedStartedRoom)
+            CancelReconnect();
+
         RestoreScenePlayer();
+        SetPanelOpen(true);
         roomRequestPending = false;
         connectionStatus.text = "Returning to Photon matchmaking.";
             status.text = rejectedStartedRoom
@@ -696,13 +783,139 @@ public class Network : MonoBehaviourPunCallbacks
 
     public override void OnDisconnected(DisconnectCause cause)
     {
+        bool retry = !disconnectRequested && IsRetryableDisconnect(cause)
+            && (resumeRoundOnDisconnect || IsReconnecting);
+        if (retry && !IsReconnecting)
+        {
+            double now = Time.unscaledTimeAsDouble;
+            reconnectUntil = now + Game.ReconnectGraceSeconds;
+            nextReconnectAt = now;
+            CaptureRecoveryPose();
+        }
+
+        rejoinAvatarAt = 0d;
         RestoreScenePlayer();
+        SetPanelOpen(true);
         roomRequestPending = false;
         connectionStatus.text = "Photon Cloud disconnected.";
+        if (retry)
+        {
+            status.text = "Connection lost. Trying to rejoin the same round.";
+            return;
+        }
+
+        CancelReconnect();
         status.text = disconnectRequested
             ? "Disconnected."
             : $"Connection ended ({cause}). Check the internet and Photon settings.";
         disconnectRequested = false;
+    }
+
+    private static bool IsRetryableDisconnect(DisconnectCause cause) => cause is
+        DisconnectCause.ClientTimeout or DisconnectCause.ServerTimeout or DisconnectCause.Exception
+        or DisconnectCause.SendException or DisconnectCause.ReceiveException
+        or DisconnectCause.ExceptionOnConnect or DisconnectCause.DnsExceptionOnConnect;
+
+    private void CaptureRecoveryPose()
+    {
+        if (roomPlayer == null)
+            return;
+
+        recoverySpawnPoint = roomSpawnPoint;
+        roomPlayer.transform.GetPositionAndRotation(out recoveryPosition, out recoveryRotation);
+        hasRecoveryPose = true;
+    }
+
+    private void UpdateReconnect()
+    {
+        if (!IsReconnecting)
+            return;
+
+        double now = Time.unscaledTimeAsDouble;
+        if (now >= reconnectUntil)
+        {
+            CancelReconnect();
+            if (!PhotonNetwork.InRoom && CanDisconnect)
+            {
+                disconnectRequested = true;
+                PhotonNetwork.Disconnect();
+            }
+
+            status.text = "Reconnect time expired. Connect to Photon Cloud to join a new lobby.";
+            return;
+        }
+
+        status.text = $"Reconnecting to the same round ({Mathf.CeilToInt((float)(reconnectUntil - now))}s).";
+        if (now < nextReconnectAt)
+            return;
+
+        if (CanConnect)
+        {
+            nextReconnectAt = now + ReconnectRetrySeconds;
+            PhotonNetwork.ReconnectAndRejoin();
+            return;
+        }
+
+        if (PhotonNetwork.NetworkClientState == ClientState.ConnectedToMasterServer &&
+            PhotonNetwork.IsConnectedAndReady && !string.IsNullOrEmpty(reconnectRoomName))
+        {
+            nextReconnectAt = now + ReconnectRetrySeconds;
+            PhotonNetwork.RejoinRoom(reconnectRoomName);
+        }
+    }
+
+    private void FinishRejoinAvatar()
+    {
+        if (rejoinAvatarAt == 0d || !PhotonNetwork.InRoom || !PhotonNetwork.IsConnectedAndReady)
+            return;
+
+        foreach (var avatar in FindObjectsByType<PunPlayerAvatar>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (!avatar.IsLocallyOwned || !avatar.TryGetComponent<global::Player>(out var movement)
+                || !avatar.TryGetComponent<PhotonView>(out var view) || PhotonView.Find(view.ViewID) != view)
+                continue;
+
+            if (hasRecoveryPose && movement.TryGetComponent<CharacterController>(out var controller))
+            {
+                bool enabledBeforeMove = controller.enabled;
+                controller.enabled = false;
+                movement.transform.SetPositionAndRotation(recoveryPosition, recoveryRotation);
+                controller.enabled = enabledBeforeMove;
+            }
+
+            movement.gameObject.SetActive(true);
+            BindRoomPlayer(movement, recoverySpawnPoint != null ? recoverySpawnPoint : ChooseSpawnPoint());
+            FinishRejoin(true);
+            return;
+        }
+
+        if (Time.unscaledTimeAsDouble < rejoinAvatarAt)
+            return;
+
+        // NetworkPlayer is the only object this actor instantiates. Remove a stale cached avatar before replacing it.
+        PhotonNetwork.DestroyPlayerObjects(PhotonNetwork.LocalPlayer);
+        FinishRejoin(TrySpawnRoomPlayer());
+    }
+
+    private void FinishRejoin(bool hasAvatar)
+    {
+        rejoinAvatarAt = 0d;
+        recoverySpawnPoint = null;
+        hasRecoveryPose = false;
+        if (!hasAvatar)
+            return;
+
+        status.text = "Rejoined the same room.";
+        if (!game.HasStarted)
+            game.MarkLocalAvatarReady();
+    }
+
+    private void CancelReconnect()
+    {
+        resumeRoundOnDisconnect = false;
+        reconnectRoomName = null;
+        reconnectUntil = 0d;
+        FinishRejoin(false);
     }
 
     public override void OnPlayerEnteredRoom(Photon.Realtime.Player newPlayer)

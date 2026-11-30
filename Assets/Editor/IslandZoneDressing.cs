@@ -62,14 +62,33 @@ internal sealed class IslandZoneDressing
                 {
                     protectedPoints.Add(item.position);
                 }
-                else if (item.name == "보행 충돌면" && item.TryGetComponent<BoxCollider>(out var bridge))
+                else if (item.name == IslandMapCollisionRepair.BridgeDeckName)
                 {
-                    Vector3 landEnd = item.TransformPoint(bridge.center + Vector3.forward * (bridge.size.z * 0.5f));
-                    Vector3 forward = Vector3.ProjectOnPlane(item.forward, Vector3.up).normalized;
-                    for (int i = 0; i < 3; i++)
-                        protectedPoints.Add(landEnd + forward * (1.5f * i));
+                    PreserveBridgeApproaches(item);
                 }
             }
+        }
+    }
+
+    private void PreserveBridgeApproaches(Transform deck)
+    {
+        Bounds local;
+        if (deck.TryGetComponent<MeshCollider>(out var mesh) && mesh.enabled && mesh.sharedMesh != null)
+            local = mesh.sharedMesh.bounds;
+        else if (deck.TryGetComponent<BoxCollider>(out var box) && box.enabled)
+            local = new Bounds(box.center, box.size);
+        else
+            return;
+
+        Vector3 alongX = deck.TransformVector(Vector3.right * local.extents.x);
+        Vector3 alongZ = deck.TransformVector(Vector3.forward * local.extents.z);
+        Vector3 along = alongX.sqrMagnitude > alongZ.sqrMagnitude ? alongX : alongZ;
+        Vector3 center = deck.TransformPoint(local.center);
+        Vector3 level = Vector3.ProjectOnPlane(along, Vector3.up).normalized;
+        for (int i = 0; i < 3; i++)
+        {
+            protectedPoints.Add(center + along + level * (i * 1.5f));
+            protectedPoints.Add(center - along - level * (i * 1.5f));
         }
     }
 
@@ -93,6 +112,112 @@ internal sealed class IslandZoneDressing
             throw new InvalidOperationException("지도에서 지상 네 구역의 장식을 모두 배치하지 못했습니다.");
 
         return $"A {beach}, B {forest}, C {rocks}, D 지상 {hill}";
+    }
+
+    internal string RebalanceRockZone(Transform area)
+    {
+        var small = new List<GameObject>();
+        foreach (Transform item in area)
+        {
+            string source = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(item.gameObject);
+            bool grass = source == Forest + "SM_Grass_02.prefab";
+            bool flatRock = (source == Forest + "SM_Rock_06.prefab" || source == Forest + "SM_RockWall_01.prefab")
+                && item.localScale.y < item.localScale.x * 0.5f;
+            if (grass || flatRock)
+                small.Add(item.gameObject);
+        }
+
+        int added = Scatter(area, 2, 5.25f,
+            Load(new[] { Forest + "SM_Rock_06", Forest + "SM_Rock_07", Forest + "SM_RockWall_01" }), feature: true);
+        if (added == 0)
+            throw new InvalidOperationException("기존 상자와 입구 사이에서 큰 바위를 추가할 자리를 찾지 못했습니다.");
+
+        int removed = 0;
+        for (int i = 1; i < small.Count; i += 4)
+        {
+            UnityEngine.Object.DestroyImmediate(small[i]);
+            removed++;
+        }
+
+        return $"큰 바위 {added}개 추가, 작은 장식 {removed}개 감소";
+    }
+
+    internal int AddBoulderClusters(Transform area)
+    {
+        const string groupName = "대형 바위 군집";
+        const int targetCount = 18;
+        var existing = area.Find(groupName);
+        if (existing != null)
+            return existing.childCount;
+
+        var rocks = Load(new[] { Forest + "SM_Rock_06", Forest + "SM_Rock_07", Forest + "SM_RockWall_01" });
+        var size = terrain.terrainData.size;
+        var candidates = new List<Vector2>();
+        const float step = 2.85f;
+        for (float z = step; z < size.z - step; z += step)
+        {
+            for (float x = step; x < size.x - step; x += step)
+            {
+                var point = new Vector2(x + Jitter(step), z + Jitter(step));
+                if (Zone(point.x / size.x, point.y / size.z) == 2)
+                    candidates.Add(point);
+            }
+        }
+
+        var group = IslandPlayfieldDraft.MakeGroup(groupName, area);
+        for (int i = candidates.Count - 1; i >= 0 && group.childCount < targetCount; i--)
+        {
+            int pick = random.Next(i + 1);
+            Vector2 point = candidates[pick];
+            candidates[pick] = candidates[i];
+            var rock = rocks[random.Next(rocks.Length)];
+            Quaternion rotation = Quaternion.Euler(0f, (float)random.NextDouble() * 360f, 0f);
+            float width = Mathf.Lerp(6.4f, 9.6f, (float)random.NextDouble());
+            if (!TryPlaceBoulder(group, point, rock, rotation, width))
+                TryPlaceBoulder(group, point, rock, rotation, Mathf.Lerp(5.2f, 6.4f, (float)random.NextDouble()));
+        }
+
+        if (group.childCount == 0)
+            throw new InvalidOperationException("입구와 기존 이동 공간을 피해 놓을 대형 바위 자리를 찾지 못했습니다.");
+
+        return group.childCount;
+    }
+
+    private bool TryPlaceBoulder(Transform parent, Vector2 point, Prop prop, Quaternion rotation, float width)
+    {
+        if (!TryGround(point, out var ground, out var normal) || normal.y < 0.74f)
+            return false;
+
+        float scale = width / prop.Width;
+        float halfX = prop.Bounds.extents.x * scale;
+        float halfZ = prop.Bounds.extents.z * scale;
+        float radius = new Vector2(halfX, halfZ).magnitude;
+        if (IsReserved(ground, radius, 1.5f) || NearEntrance(point, radius + 4.2f)
+            || OverlapsScene(ground + Vector3.up * 1.25f,
+                new Vector3(halfX + 1.4f, 1.18f, halfZ + 1.4f), rotation))
+            return false;
+
+        float low = ground.y;
+        float high = ground.y;
+        Vector3 size = terrain.terrainData.size;
+        for (int i = 0; i < 4; i++)
+        {
+            Vector3 corner = rotation * new Vector3(i % 2 == 0 ? -halfX : halfX, 0f, i < 2 ? -halfZ : halfZ);
+            Vector2 local = point + new Vector2(corner.x, corner.z);
+            if (Zone(local.x / size.x, local.y / size.z) != 2 || !TryGround(local, out var cornerGround, out _))
+                return false;
+
+            low = Mathf.Min(low, cornerGround.y);
+            high = Mathf.Max(high, cornerGround.y);
+        }
+
+        if (high - low > 2.2f)
+            return false;
+
+        ground.y = low;
+        Place(prop, parent, ground, Vector3.up, width, 1f, 0.10f, solid: true, orientation: rotation);
+        Physics.SyncTransforms();
+        return true;
     }
 
     private int FillZone(Transform parent, int zone, string name, float featureStep, float coverStep,
@@ -124,6 +249,7 @@ internal sealed class IslandZoneDressing
                 float radius = feature ? (prop.IsTree ? 0.85f : width * 0.51f) : width * 0.32f;
                 float footprint = feature ? radius + 0.95f : radius * 0.62f;
                 if (feature && normal.y < (prop.IsRock ? 0.7f : 0.84f)
+                    || feature && zone == 2 && TouchesForest(local, radius, size)
                     || NearEntrance(local, feature ? radius + 5f : 3.3f)
                     || IsReserved(world, footprint, feature ? 1.7f : 0.75f)
                     || IsOccupied(world, footprint, feature ? 2f : 0.6f))
@@ -150,7 +276,8 @@ internal sealed class IslandZoneDressing
     {
         float t = (float)random.NextDouble();
         if (prop.IsRock)
-            return feature ? Mathf.Lerp(3.9f, 7.3f, t) : Mathf.Lerp(2f, 3.6f, t);
+            return feature ? Mathf.Lerp(zone == 2 ? 4.8f : 3.9f, zone == 2 ? 8.3f : 7.3f, t)
+                : Mathf.Lerp(2f, 3.6f, t);
         if (prop.IsTree)
             return Mathf.Lerp(3.6f, 6.2f, t);
 
@@ -189,13 +316,13 @@ internal sealed class IslandZoneDressing
     }
 
     private void Place(Prop prop, Transform parent, Vector3 ground, Vector3 up,
-        float width, float heightScale, float sink, bool solid)
+        float width, float heightScale, float sink, bool solid, Quaternion? orientation = null)
     {
         var instance = (GameObject)PrefabUtility.InstantiatePrefab(prop.Prefab, parent);
         float scale = width / prop.Width;
         var scaled = new Vector3(scale, scale * heightScale, scale);
-        Quaternion rotation = Quaternion.FromToRotation(Vector3.up, up)
-            * Quaternion.AngleAxis((float)random.NextDouble() * 360f, Vector3.up);
+        Quaternion rotation = orientation ?? (Quaternion.FromToRotation(Vector3.up, up)
+            * Quaternion.AngleAxis((float)random.NextDouble() * 360f, Vector3.up));
         Vector3 anchor = new Vector3(prop.Bounds.center.x, prop.Bounds.min.y, prop.Bounds.center.z);
         instance.transform.localScale = scaled;
         instance.transform.SetPositionAndRotation(ground - rotation * Vector3.Scale(anchor, scaled)
@@ -230,12 +357,17 @@ internal sealed class IslandZoneDressing
                 return true;
         }
 
+        return OverlapsScene(volume.center, volume.extents, Quaternion.identity);
+    }
+
+    private bool OverlapsScene(Vector3 center, Vector3 extents, Quaternion rotation)
+    {
         Collider[] hits = overlaps;
-        int count = Physics.OverlapBoxNonAlloc(volume.center, volume.extents, hits,
-            Quaternion.identity, Physics.AllLayers, QueryTriggerInteraction.Ignore);
+        int count = Physics.OverlapBoxNonAlloc(center, extents, hits,
+            rotation, Physics.AllLayers, QueryTriggerInteraction.Ignore);
         if (count == hits.Length)
         {
-            hits = Physics.OverlapBox(volume.center, volume.extents, Quaternion.identity,
+            hits = Physics.OverlapBox(center, extents, rotation,
                 Physics.AllLayers, QueryTriggerInteraction.Ignore);
             count = hits.Length;
         }
@@ -303,6 +435,13 @@ internal sealed class IslandZoneDressing
         if (x >= BoundaryX(ForestEdge, z))
             return 1;
         return z <= HillEdge[HillEdge.Length - 1].y && x < BoundaryX(HillEdge, z) ? 3 : 2;
+    }
+
+    private static bool TouchesForest(Vector2 point, float radius, Vector3 terrainSize)
+    {
+        float east = (point.x + radius) / terrainSize.x;
+        float north = (point.y + radius) / terrainSize.z;
+        return Zone(east, north) == 1;
     }
 
     private static float BoundaryX(Vector2[] line, float z)

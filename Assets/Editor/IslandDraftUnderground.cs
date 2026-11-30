@@ -241,6 +241,23 @@ internal sealed class IslandDraftUnderground
         return $"입구 표식 {markerCount}, 지하 통로 {tunnelCount}, 창고·보물실 {hallCount}";
     }
 
+    internal void LightEntranceRamps(Transform underground)
+    {
+        if (underground.Find("입구 경사로 보조 조명") != null)
+            return;
+
+        var lights = IslandPlayfieldDraft.MakeGroup("입구 경사로 보조 조명", underground);
+        foreach (var lane in lanes)
+        {
+            foreach (float progress in new[] { 0.39f, 0.73f })
+            {
+                float z = Mathf.Lerp(lane.Start, lane.RampEnd, progress);
+                float y = Mathf.Lerp(lane.StartY, floorY, progress) + 2.9f;
+                LightAt(lights, At(lane.X, z, y), 8.2f, 2.4f);
+            }
+        }
+    }
+
     private void Passage(Transform parent, Material stone, Vector3 start, Vector3 end, float coverStart)
     {
         Vector3 delta = end - start;
